@@ -1,0 +1,2550 @@
+"""
+Charlie Vo's Portfolio Tracker — Vy's Investment Dashboard
+Live prices: yfinance (stocks/ETFs) + CoinGecko (crypto)
+USD + CAD dual display | IBKR-style inputs in USD
+"""
+
+import streamlit as st
+import streamlit.components.v1 as components
+import yfinance as yf
+import requests
+import pandas as pd
+import numpy as np
+import plotly.graph_objects as go
+import plotly.express as px
+import json
+import os
+import uuid
+from datetime import datetime
+import time
+
+# ─── Page config ────────────────────────────────────────────────────────────
+st.set_page_config(
+    page_title="Charlie Vo's Portfolio Tracker",
+    page_icon="₿",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# ─── Custom CSS ─────────────────────────────────────────────────────────────
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;600&display=swap');
+
+html, body, [class*="css"] {
+    font-family: 'IBM Plex Sans', sans-serif;
+}
+
+.main { background: #0a0a0a; }
+
+/* Header */
+.dashboard-header {
+    background: linear-gradient(135deg, #1a1a1a 0%, #2a2a2a 100%);
+    border: 1px solid #f7931a;
+    border-radius: 16px;
+    padding: 28px 36px;
+    margin-bottom: 24px;
+}
+.dashboard-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 26px;
+    font-weight: 600;
+    color: #f7931a;
+    letter-spacing: -0.5px;
+    margin: 0;
+}
+.dashboard-sub {
+    font-size: 13px;
+    color: #ffd700;
+    margin-top: 4px;
+    font-family: 'IBM Plex Mono', monospace;
+}
+
+/* Metric cards */
+.metric-row { display: flex; gap: 16px; margin-bottom: 24px; align-items: stretch; }
+.metric-card {
+    background: #1a1a1a;
+    border: 1px solid #333333;
+    border-radius: 12px;
+    padding: 20px 24px;
+    flex: 1;
+    min-height: 140px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    box-sizing: border-box;
+}
+.metric-label {
+    font-size: 11px;
+    color: #f7931a;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin-bottom: 8px;
+    font-family: 'IBM Plex Mono', monospace;
+}
+.metric-value-usd {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 22px;
+    font-weight: 600;
+    color: #ffffff;
+}
+.metric-value-cad {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 14px;
+    color: #cccccc;
+    margin-top: 4px;
+}
+.metric-gain-pos { color: #00d4aa; font-size: 13px; margin-top: 6px; }
+.metric-gain-neg { color: #ff6b35; font-size: 13px; margin-top: 6px; }
+
+/* Table styling */
+.holdings-table {
+    background: #1a1a1a;
+    border: 1px solid #333333;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+/* Alert badges */
+.alert-red {
+    background: rgba(255,107,53,0.15);
+    color: #ff6b35;
+    border: 1px solid rgba(255,107,53,0.3);
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-weight: 600;
+}
+.alert-green {
+    background: rgba(0,212,170,0.12);
+    color: #00d4aa;
+    border: 1px solid rgba(0,212,170,0.25);
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-family: 'IBM Plex Mono', monospace;
+}
+.update-time {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: #666666;
+    text-align: right;
+    margin-top: 8px;
+}
+.section-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    color: #f7931a;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin-bottom: 16px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #333333;
+}
+
+.rebal-card {
+    background: #1a1a1a;
+    border: 1px solid #333333;
+    border-radius: 12px;
+    padding: 20px;
+}
+.rebal-action-buy {
+    color: #00d4aa;
+    font-family: 'IBM Plex Mono', monospace;
+    font-weight: 600;
+}
+.rebal-action-sell {
+    color: #ff6b35;
+    font-family: 'IBM Plex Mono', monospace;
+    font-weight: 600;
+}
+.stButton > button {
+    background: linear-gradient(135deg, #2a2a2a, #1a1a1a);
+    color: #f7931a;
+    border: 1px solid #333333;
+    border-radius: 8px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.5px;
+    padding: 8px 20px;
+    transition: all 0.2s;
+}
+.stButton > button:hover {
+    border-color: #f7931a;
+    color: #ffd700;
+}
+
+/* ── Sidebar ── */
+[data-testid="stSidebar"] {
+    background: #0f0f0f !important;
+    border-right: 1px solid #1e1e1e;
+}
+
+[data-testid="stSidebar"] h2 {
+    color: #f7931a !important;
+    font-size: 13px !important;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    border-bottom: 1px solid #333;
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+}
+[data-testid="stSidebar"] h3 {
+    color: #888888 !important;
+    font-size: 10px !important;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin-top: 20px;
+    margin-bottom: 8px;
+}
+[data-testid="stSidebar"] [data-testid="stExpander"] {
+    background: #1a1a1a !important;
+    border: 1px solid #2a2a2a !important;
+    border-radius: 8px !important;
+    margin-bottom: 6px !important;
+}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary {
+    color: #e0e0e0 !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    padding: 10px 14px !important;
+}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover {
+    background: #222222 !important;
+    border-radius: 8px;
+}
+[data-testid="stSidebar"] label {
+    color: #666666 !important;
+    font-size: 10px !important;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+[data-testid="stSidebar"] input {
+    background: #111111 !important;
+    border: 1px solid #333333 !important;
+    color: #e0e0e0 !important;
+    border-radius: 6px !important;
+    font-family: 'IBM Plex Mono', monospace !important;
+    font-size: 12px !important;
+}
+[data-testid="stSidebar"] input:focus {
+    border-color: #f7931a !important;
+    box-shadow: 0 0 0 2px rgba(247,147,26,0.15) !important;
+}
+[data-testid="stSidebar"] button {
+    background: #1a1a1a !important;
+    border: 1px solid #333333 !important;
+    color: #f7931a !important;
+    border-radius: 6px !important;
+    font-size: 11px !important;
+    font-family: 'IBM Plex Mono', monospace !important;
+    width: 100%;
+}
+[data-testid="stSidebar"] button:hover {
+    border-color: #f7931a !important;
+    background: rgba(247,147,26,0.08) !important;
+}
+[data-testid="stSidebar"] hr {
+    border-color: #1e1e1e !important;
+    margin: 16px 0 !important;
+}
+[data-testid="stSidebar"] [data-testid="stSelectbox"] > div {
+    background: #111111 !important;
+    border: 1px solid #333333 !important;
+    color: #e0e0e0 !important;
+    border-radius: 6px !important;
+}
+[data-testid="stSidebar"] [data-testid="stTabs"] button {
+    color: #888 !important;
+    font-size: 11px !important;
+    border: none !important;
+    background: transparent !important;
+}
+[data-testid="stSidebar"] [data-testid="stTabs"] button[aria-selected="true"] {
+    color: #f7931a !important;
+    border-bottom: 2px solid #f7931a !important;
+    background: transparent !important;
+}
+[data-testid="stSidebar"] [data-testid="stSuccess"] {
+    background: rgba(0,212,170,0.1) !important;
+    border: 1px solid rgba(0,212,170,0.3) !important;
+    color: #00d4aa !important;
+    border-radius: 6px !important;
+}
+</style>
+""", unsafe_allow_html=True)
+
+# ─── Constants ───────────────────────────────────────────────────────────────
+PORTFOLIO_FILE = "portfolio.json"
+CRYPTO_TICKERS = ["IBIT", "ETHA", "LINK", "SOL", "ENA", "WLD", "ONDO"]
+KNOWN_STOCKS = {"MSFT", "NVDA", "AAPL", "TSLA", "META", "AMZN",
+                "GOOGL", "GOOG", "AMD", "INTC", "CRM", "NFLX"}
+KNOWN_ETFS   = {"GLD", "IAU", "GDX", "GDXJ", "SPY", "QQQ", "VTI",
+                "IBIT", "ETHA", "SGOL", "UGL", "NUGT"}
+# CoinGecko IDs for native crypto (NOT ETFs — those stay on yfinance)
+COINGECKO_MAP = {
+    "SOL":  "solana",
+    "LINK": "chainlink",
+    "ENA":  "ethena",
+    "WLD":  "worldcoin-wld",
+    "ONDO": "ondo-finance",
+}
+
+# ─── Default portfolio ────────────────────────────────────────────────────────
+DEFAULT_PORTFOLIO = {
+    "holdings": [
+        {"name": "MSFT",  "ticker": "MSFT",  "type": "stock",  "qty": 10,   "acb_usd": 380.0, "target_pct": 30.0, "target_pct_2": 25.0, "target_pct_3": 20.0, "fixed_pct": 0.0},
+        {"name": "NVDA",  "ticker": "NVDA",  "type": "stock",  "qty": 10,   "acb_usd": 110.0, "target_pct": 25.0, "target_pct_2": 20.0, "target_pct_3": 15.0, "fixed_pct": 0.0},
+        {"name": "IBIT",  "ticker": "IBIT",  "type": "crypto", "qty": 20,   "acb_usd": 45.0,  "target_pct": 10.0, "target_pct_2": 12.0, "target_pct_3": 15.0, "fixed_pct": 0.0},
+        {"name": "ETHA",  "ticker": "ETHA",  "type": "crypto", "qty": 15,   "acb_usd": 20.0,  "target_pct": 5.0,  "target_pct_2": 7.0,  "target_pct_3": 10.0, "fixed_pct": 0.0},
+        {"name": "LINK",  "ticker": "LINK",  "type": "crypto", "qty": 50,   "acb_usd": 12.0,  "target_pct": 5.0,  "target_pct_2": 6.0,  "target_pct_3": 8.0, "fixed_pct": 0.0},
+        {"name": "SOL",   "ticker": "SOL",   "type": "crypto", "qty": 5,    "acb_usd": 130.0, "target_pct": 5.0,  "target_pct_2": 6.0,  "target_pct_3": 7.0, "fixed_pct": 0.0},
+        {"name": "ENA",   "ticker": "ENA",   "type": "crypto", "qty": 100,  "acb_usd": 0.5,   "target_pct": 5.0,  "target_pct_2": 4.0,  "target_pct_3": 3.0, "fixed_pct": 0.0},
+        {"name": "WLD",   "ticker": "WLD",   "type": "crypto", "qty": 50,   "acb_usd": 2.0,   "target_pct": 5.0,  "target_pct_2": 4.0,  "target_pct_3": 3.0, "fixed_pct": 0.0},
+        {"name": "ONDO",  "ticker": "ONDO",  "type": "crypto", "qty": 200,  "acb_usd": 0.8,   "target_pct": 5.0,  "target_pct_2": 4.0,  "target_pct_3": 3.0, "fixed_pct": 0.0},
+        {"name": "Cash",  "ticker": "CASH",  "type": "cash",   "qty": 3500, "acb_usd": 1.0,   "target_pct": 20.0, "target_pct_2": 18.0, "target_pct_3": 15.0, "fixed_pct": 0.0},
+    ],
+    "usd_cad_rate": 1.38
+}
+
+# ─── Persist portfolio ────────────────────────────────────────────────────────
+def load_portfolio():
+    if os.path.exists(PORTFOLIO_FILE):
+        try:
+            with open(PORTFOLIO_FILE) as f:
+                data = json.load(f)
+            dirty = False
+            for h in data.get("holdings", []):
+                ticker = h.get("ticker", "").upper()
+                # Restore CoinGecko mappings for added assets
+                cg_id = h.get("coingecko_id")
+                if cg_id and ticker:
+                    COINGECKO_MAP[ticker] = cg_id
+                # Auto-correct known stock/ETF types
+                if ticker in KNOWN_STOCKS and h.get("type") != "stock":
+                    h["type"] = "stock"
+                    dirty = True
+                elif ticker in KNOWN_ETFS and h.get("type") != "etf":
+                    h["type"] = "etf"
+                    dirty = True
+                # Cap corrupted target percentages (>50% for a single asset is invalid)
+                for key in ["target_pct", "target_pct_2", "target_pct_3"]:
+                    if h.get(key, 0) > 50:
+                        h[key] = 0.0
+                        dirty = True
+            if "trades" not in data:
+                data["trades"] = []
+                dirty = True
+            if dirty:
+                with open(PORTFOLIO_FILE, "w") as f:
+                    json.dump(data, f, indent=2)
+            return data
+        except:
+            pass
+    return DEFAULT_PORTFOLIO.copy()
+
+def save_portfolio(data):
+    with open(PORTFOLIO_FILE, "w") as f:
+        json.dump(data, f, indent=2)
+
+# ─── Price fetching ───────────────────────────────────────────────────────────
+@st.cache_data(ttl=60)
+def fetch_prices(tickers: tuple) -> dict:
+    """Fetch stock/ETF prices via yfinance (one-by-one), crypto via CoinGecko."""
+    prices = {}
+
+    # --- Stocks & ETFs via yfinance (one by one to avoid batch parse failures) ---
+    stock_tickers = [t for t in tickers if t not in COINGECKO_MAP and t != "CASH"]
+    for ticker in stock_tickers:
+        try:
+            price = float(yf.Ticker(ticker).fast_info.last_price)
+            if price and price > 0:
+                prices[ticker] = price
+                continue
+        except Exception:
+            pass
+        try:
+            data = yf.download(ticker, period="2d", interval="1d",
+                               progress=False, auto_adjust=True)
+            if not data.empty:
+                price = float(data["Close"].dropna().iloc[-1])
+                if price > 0:
+                    prices[ticker] = price
+        except Exception:
+            pass
+
+    # --- Crypto via CoinGecko (batch) ---
+    cg_ids = {k: v for k, v in COINGECKO_MAP.items() if k in tickers}
+    if cg_ids:
+        try:
+            ids_str = ",".join(cg_ids.values())
+            url = f"https://api.coingecko.com/api/v3/simple/price?ids={ids_str}&vs_currencies=usd"
+            data = requests.get(url, timeout=8).json()
+            for ticker, cg_id in cg_ids.items():
+                if cg_id in data:
+                    prices[ticker] = float(data[cg_id]["usd"])
+        except Exception as e:
+            st.warning(f"CoinGecko error: {e}")
+
+    # --- USD/CAD rate ---
+    try:
+        prices["USDCAD"] = float(yf.Ticker("CAD=X").fast_info.last_price)
+    except Exception:
+        prices["USDCAD"] = 1.38
+
+    return prices
+
+# ─── 7-day P&L ───────────────────────────────────────────────────────────────
+@st.cache_data(ttl=3600)
+def fetch_prices_7d(holdings_tuple) -> dict:
+    """Fetch price from ~7 trading days ago for each non-cash holding.
+    Uses yfinance historical OHLCV — works for stocks, ETFs, and crypto.
+    holdings_tuple: tuple of (ticker, type) pairs
+    """
+    TICKER_MAP = {
+        "SOL":  "SOL-USD",
+        "LINK": "LINK-USD",
+        "ENA":  "ENA-USD",
+        "WLD":  "WLD-USD",
+        "ONDO": "ONDO-USD",
+        "BTC":  "BTC-USD",
+        "ETH":  "ETH-USD",
+    }
+    prices_7d = {}
+
+    for ticker, htype in holdings_tuple:
+        if htype == "cash":
+            continue
+
+        yf_ticker = TICKER_MAP.get(ticker, ticker)
+
+        try:
+            # Fetch 12 days to ensure we get at least 7 trading days
+            # (accounts for weekends + holidays for stocks)
+            data = yf.download(
+                yf_ticker, period="12d", interval="1d",
+                progress=False, auto_adjust=True
+            )
+            if data.empty:
+                continue
+
+            close = data["Close"].squeeze().dropna()
+
+            if len(close) < 2:
+                continue
+
+            # Use the earliest available price in the window
+            # as the "7 days ago" reference price
+            prices_7d[ticker] = float(close.iloc[0])
+
+        except Exception:
+            continue
+
+    return prices_7d
+
+
+def calc_7d_pnl(df, prices_7d) -> tuple[float, float, str]:
+    total_now = 0.0
+    total_7d  = 0.0
+    covered   = 0
+    total_non_cash = 0
+
+    for _, row in df.iterrows():
+        if row["type"] == "cash":
+            continue
+        total_non_cash += 1
+        p7 = prices_7d.get(row["ticker"])
+        if p7 is None:
+            continue
+        qty = row["qty"]
+        total_now += qty * row["price_usd"]
+        total_7d  += qty * p7
+        covered   += 1
+
+    pnl_usd  = total_now - total_7d
+    pnl_pct  = (pnl_usd / total_7d * 100) if total_7d > 0 else 0.0
+    coverage = f"{covered}/{total_non_cash} assets (excl. cash)"
+    return pnl_usd, pnl_pct, coverage
+
+
+# ─── Build holdings dataframe ────────────────────────────────────────────────
+def build_holdings_df(holdings, prices, usdcad):
+    rows = []
+    for h in holdings:
+        ticker   = h["ticker"]
+        qty      = h["qty"]
+        acb_usd  = h["acb_usd"]
+        target   = h["target_pct"]
+        htype    = h["type"]
+
+        if htype == "cash":
+            # Cash stored in USD equivalent
+            price_usd = 1.0
+        else:
+            price_usd = prices.get(ticker, acb_usd)  # fallback to ACB if fetch fails
+
+        value_usd  = qty * price_usd
+        value_cad  = value_usd * usdcad
+        cost_usd   = qty * acb_usd
+        gain_usd   = value_usd - cost_usd
+        gain_pct   = (gain_usd / cost_usd * 100) if cost_usd > 0 else 0.0
+
+        rows.append({
+            "name":       h["name"],
+            "ticker":     ticker,
+            "type":       htype,
+            "qty":        qty,
+            "acb_usd":    acb_usd,
+            "price_usd":  price_usd,
+            "value_usd":  value_usd,
+            "value_cad":  value_cad,
+            "cost_usd":   cost_usd,
+            "gain_usd":   gain_usd,
+            "gain_pct":   gain_pct,
+            "target_pct": target,
+            "target_pct_2": h.get("target_pct_2", 0),
+            "target_pct_3": h.get("target_pct_3", 0),
+            "fixed_pct": h.get("fixed_pct", 0),
+        })
+
+    df = pd.DataFrame(rows)
+    total_usd = df["value_usd"].sum()
+    df["alloc_pct"] = (df["value_usd"] / total_usd * 100).round(2) if total_usd > 0 else 0
+    df["drift_pct"] = (df["alloc_pct"] - df["fixed_pct"]).round(2)
+
+    # Alert threshold: ±10pp for stocks, ±50pp for crypto
+    def alert(row):
+        if row["type"] in ("crypto", "etf"):
+            return abs(row["drift_pct"]) >= 50
+        elif row["type"] == "stock":
+            return abs(row["drift_pct"]) >= 10
+        return False
+
+    df["alert"] = df.apply(alert, axis=1)
+    df["total_usd"] = total_usd
+
+    # Cash always last
+    df["_sort"] = df["type"].apply(lambda x: 1 if x == "cash" else 0)
+    df = df.sort_values("_sort").drop(columns=["_sort"]).reset_index(drop=True)
+
+    return df, total_usd
+
+# ─── Rebalancing calculator ───────────────────────────────────────────────────
+def calc_rebalance(df, total_usd):
+    actions = []
+    for _, row in df.iterrows():
+        if row["type"] == "cash":
+            continue
+        target_val = total_usd * row["target_pct"] / 100
+        diff_usd   = target_val - row["value_usd"]
+        diff_units = diff_usd / row["price_usd"] if row["price_usd"] > 0 else 0
+        actions.append({
+            "Asset":        row["name"],
+            "Current %":    f"{row['alloc_pct']:.1f}%",
+            "Target %":     f"{row['target_pct']:.1f}%",
+            "Action":       "BUY" if diff_usd > 0 else "SELL",
+            "Amount (USD)": abs(diff_usd),
+            "Units":        abs(diff_units),
+        })
+    return pd.DataFrame(actions)
+
+# ─── Charts ───────────────────────────────────────────────────────────────────
+CHART_COLORS = [
+    "#f7931a",  # Bitcoin orange - MSFT
+    "#00d4aa",  # Teal - NVDA
+    "#4a9eff",  # Blue - IBIT
+    "#ffd700",  # Gold - ETHA
+    "#ab47bc",  # Purple - LINK
+    "#26c6da",  # Cyan - SOL
+    "#ff7043",  # Orange - ENA
+    "#66bb6a",  # Green - WLD
+    "#ef5350",  # Red - ONDO
+    "#78909c",  # Grey - CASH
+]
+
+def pie_chart(df):
+    df_sorted = df.sort_values("value_usd", ascending=False).reset_index(drop=True)
+    total = df_sorted["value_usd"].sum()
+
+    colors = [
+        "#f7931a", "#00d4aa", "#4a9eff", "#ffd700", "#ab47bc",
+        "#ff6b35", "#26c6da", "#66bb6a", "#ef5350", "#78909c", "#ff8a65",
+    ]
+
+    text_labels = []
+    for _, row in df_sorted.iterrows():
+        pct = row["value_usd"] / total * 100
+        if pct < 1.0:
+            text_labels.append("")
+        else:
+            text_labels.append(f"{row['name']}<br>{pct:.1f}%")
+
+    fig = go.Figure()
+
+    fig.add_trace(go.Pie(
+        labels=df_sorted["name"],
+        values=df_sorted["value_usd"],
+        text=text_labels,
+        textinfo="text",
+        textposition="outside",
+        hole=0.65,
+        marker=dict(
+            colors=colors[:len(df_sorted)],
+            line=dict(color="#ffffff", width=3)
+        ),
+        pull=[0.03 if i == 0 else 0 for i in range(len(df_sorted))],
+        rotation=90,
+        textfont=dict(family="IBM Plex Mono", size=11, color="#333333"),
+        hovertemplate="<b>%{label}</b><br>Value: $%{value:,.0f}<br>%{percent}<extra></extra>",
+    ))
+
+    fig.update_traces(automargin=True)
+
+    fig.update_layout(
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#ffffff",
+        font=dict(family="IBM Plex Mono", color="#333333"),
+        margin=dict(t=80, b=80, l=120, r=120),
+        height=480,
+        showlegend=False,
+        annotations=[
+            dict(
+                text=f"<b>${total:,.0f}</b>",
+                x=0.5, y=0.55,
+                font=dict(size=18, color="#1a1a1a", family="IBM Plex Mono"),
+                showarrow=False,
+            ),
+            dict(
+                text="PORTFOLIO",
+                x=0.5, y=0.42,
+                font=dict(size=10, color="#999999", family="IBM Plex Mono"),
+                showarrow=False,
+            ),
+        ],
+    )
+
+    return fig
+
+def bar_chart(df):
+    df_chart = df[df["type"] != "cash"].reset_index(drop=True)
+    colors = CHART_COLORS[:len(df_chart)]
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        x=df_chart["name"], y=df_chart["alloc_pct"],
+        name="Actual", marker_color=colors, opacity=0.85,
+    ))
+    fig.add_trace(go.Scatter(
+        x=df_chart["name"], y=df_chart["target_pct"],
+        name="Target 1", mode="markers",
+        marker=dict(symbol="diamond", size=10, color="#ffd699",
+                    line=dict(width=1.5, color="#ffd699")),
+    ))
+    fig.add_trace(go.Scatter(
+        x=df_chart["name"], y=df_chart["target_pct_2"],
+        name="Target 2", mode="markers",
+        marker=dict(symbol="diamond", size=10, color="#f7931a",
+                    line=dict(width=1.5, color="#f7931a")),
+    ))
+    fig.add_trace(go.Scatter(
+        x=df_chart["name"], y=df_chart["target_pct_3"],
+        name="Target 3", mode="markers",
+        marker=dict(symbol="diamond", size=12, color="#c4600a",
+                    line=dict(width=1.5, color="#c4600a")),
+    ))
+    fig.update_layout(
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#fafafa",
+        font=dict(family="IBM Plex Mono", color="#555555", size=11),
+        margin=dict(t=30, b=80, l=50, r=50),
+        height=400,
+        xaxis=dict(tickangle=-45, gridcolor="#eeeeee", color="#888888",
+                   tickfont=dict(color="#888888")),
+        yaxis=dict(
+            range=[0, max(df_chart[["target_pct", "target_pct_2", "target_pct_3",
+                                     "alloc_pct"]].max().max() * 1.15, 30)],
+            gridcolor="#eeeeee", color="#888888", ticksuffix="%",
+            tickfont=dict(color="#888888"),
+        ),
+        legend=dict(font=dict(size=11, color="#555555"), bgcolor="rgba(0,0,0,0)"),
+        barmode="group",
+    )
+    return fig
+
+def actual_vs_fixed_bar_chart(df):
+    df_chart = df[df["type"] != "cash"].copy()
+    df_chart = df_chart.sort_values("alloc_pct", ascending=True)
+
+    actual_colors = [
+        "#00d4aa" if row["alloc_pct"] >= row["fixed_pct"]
+        else "#ff6b35"
+        for _, row in df_chart.iterrows()
+    ]
+
+    fig = go.Figure()
+
+    fig.add_trace(go.Bar(
+        y=df_chart["name"],
+        x=df_chart["alloc_pct"],
+        name="Actual %",
+        orientation='h',
+        marker_color=actual_colors,
+        text=[f"{v:.1f}%" for v in df_chart["alloc_pct"]],
+        textposition="outside",
+        textfont=dict(size=11, family="IBM Plex Mono", color="#7eb8d4"),
+    ))
+
+    fig.add_trace(go.Bar(
+        y=df_chart["name"],
+        x=df_chart["fixed_pct"],
+        name="Fixed %",
+        orientation='h',
+        marker_color="#444444",
+        text=[f"{v:.1f}%" if v > 0 else "" for v in df_chart["fixed_pct"]],
+        textposition="outside",
+        textfont=dict(size=11, family="IBM Plex Mono", color="#555555"),
+    ))
+
+    fig.update_layout(
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#fafafa",
+        font=dict(family="IBM Plex Mono", color="#555555", size=11),
+        margin=dict(t=20, b=20, l=60, r=80),
+        height=320,
+        barmode="group",
+        xaxis=dict(gridcolor="#eeeeee", color="#888888",
+                   ticksuffix="%", showgrid=True,
+                   tickfont=dict(color="#888888")),
+        yaxis=dict(color="#888888", showgrid=False,
+                   tickfont=dict(color="#888888")),
+        legend=dict(font=dict(size=11, color="#555555"), bgcolor="rgba(0,0,0,0)",
+                    orientation="h", y=1.1),
+        bargap=0.3,
+        bargroupgap=0.1,
+    )
+    return fig
+
+# ─── Historical PnL ──────────────────────────────────────────────────────────
+@st.cache_data(ttl=3600)
+def fetch_historical_pnl(holdings_json: str, usdcad: float):
+    import json
+    holdings = json.loads(holdings_json)
+
+    dates = None
+    portfolio_values = None
+
+    for h in holdings:
+        if h["type"] == "cash":
+            continue
+        ticker = h["ticker"]
+        qty = h["qty"]
+
+        TICKER_MAP = {
+            "SOL":  "SOL-USD",
+            "LINK": "LINK-USD",
+            "ENA":  "ENA-USD",
+            "WLD":  "WLD-USD",
+            "ONDO": "ONDO-USD",
+        }
+        yf_ticker = TICKER_MAP.get(ticker, ticker)
+
+        try:
+            data = yf.download(yf_ticker, period="35d",
+                               interval="1d", progress=False, auto_adjust=True)
+            if data.empty:
+                continue
+            close = data["Close"].squeeze()
+            if dates is None:
+                dates = close.index
+                portfolio_values = close * qty
+            else:
+                common = dates.intersection(close.index)
+                dates = common
+                portfolio_values = portfolio_values.loc[common] + close.loc[common] * qty
+        except:
+            continue
+
+    cash_usd = sum(h["qty"] for h in holdings if h["type"] == "cash")
+    if portfolio_values is not None:
+        portfolio_values = portfolio_values + cash_usd
+
+    return dates, portfolio_values
+
+
+def pnl_line_chart(dates, portfolio_values, total_cost):
+    if dates is None or portfolio_values is None:
+        return None
+
+    values = list(portfolio_values.values)
+    date_list = list(dates)
+    cost_line = [total_cost] * len(values)
+
+    fig = go.Figure()
+
+    # Vùng fill xanh (lãi)
+    fig.add_trace(go.Scatter(
+        x=date_list, y=[max(v, total_cost) for v in values],
+        fill='tonexty', fillcolor='rgba(0,212,170,0.15)',
+        line=dict(width=0), showlegend=False, hoverinfo='skip',
+    ))
+
+    # Vùng fill đỏ (lỗ)
+    fig.add_trace(go.Scatter(
+        x=date_list, y=cost_line,
+        fill=None, line=dict(width=0), showlegend=False, hoverinfo='skip',
+    ))
+
+    # Line portfolio value
+    fig.add_trace(go.Scatter(
+        x=date_list, y=values,
+        name="Portfolio Value",
+        line=dict(color="#f7931a", width=2.5),
+        hovertemplate='%{x|%b %d}<br>Value: $%{y:,.0f}<extra></extra>',
+    ))
+
+    # Line cost basis
+    fig.add_trace(go.Scatter(
+        x=date_list, y=cost_line,
+        name=f"Cost Basis (${total_cost:,.0f})",
+        line=dict(color="#555555", width=1.5, dash='dash'),
+        hovertemplate='Cost: $%{y:,.0f}<extra></extra>',
+    ))
+
+    fig.update_layout(
+        title=dict(text="Portfolio Value vs Cost Basis",
+                   font=dict(color="#f7931a", size=13, family="IBM Plex Mono")),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="IBM Plex Mono", color="#7eb8d4", size=11),
+        margin=dict(t=50, b=40, l=70, r=20),
+        height=320,
+        hovermode='x unified',
+        xaxis=dict(gridcolor="#1e3a5f", color="#4a7a9b", showgrid=False),
+        yaxis=dict(gridcolor="#222222", color="#4a7a9b",
+                   tickprefix="$", tickformat=",.0f"),
+        legend=dict(font=dict(size=11), bgcolor="rgba(0,0,0,0)",
+                    orientation="h", y=-0.15),
+    )
+    return fig
+
+
+@st.cache_data(ttl=3600)
+def fetch_benchmark(start_date):
+    try:
+        btc = yf.download("BTC-USD", start=start_date,
+                          interval="1d", progress=False, auto_adjust=True)
+        sp500 = yf.download("SPY", start=start_date,
+                            interval="1d", progress=False, auto_adjust=True)
+        gold = yf.download("GLD", start=start_date,
+                           interval="1d", progress=False, auto_adjust=True)
+        return btc["Close"].squeeze(), sp500["Close"].squeeze(), gold["Close"].squeeze()
+    except:
+        return None, None, None
+
+
+def pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data):
+    if dates is None or portfolio_values is None:
+        return None
+
+    values = list(portfolio_values.values)
+    date_list = list(dates)
+    base = values[0]
+
+    port_pct = [(v - base) / base * 100 for v in values]
+
+    fig = go.Figure()
+
+    fig.add_trace(go.Scatter(
+        x=date_list, y=port_pct,
+        name="My Portfolio",
+        line=dict(color="#ff6b35", width=3),
+        hovertemplate='%{x|%b %d}<br>Portfolio: %{y:+.1f}%<extra></extra>',
+        fill='tozeroy',
+        fillcolor='rgba(255,107,53,0.08)',
+    ))
+
+    if btc_data is not None:
+        common_dates = [d for d in date_list if d in btc_data.index]
+        if common_dates:
+            btc_base = btc_data.loc[common_dates[0]]
+            btc_pct = [(btc_data.loc[d] - btc_base) / btc_base * 100
+                       for d in common_dates if d in btc_data.index]
+            fig.add_trace(go.Scatter(
+                x=common_dates, y=btc_pct,
+                name="Bitcoin",
+                line=dict(color="#f7931a", width=1.5),
+                hovertemplate='%{x|%b %d}<br>BTC: %{y:+.1f}%<extra></extra>',
+            ))
+
+    if sp500_data is not None:
+        common_dates = [d for d in date_list if d in sp500_data.index]
+        if common_dates:
+            sp_base = sp500_data.loc[common_dates[0]]
+            sp_pct = [(sp500_data.loc[d] - sp_base) / sp_base * 100
+                      for d in common_dates if d in sp500_data.index]
+            fig.add_trace(go.Scatter(
+                x=common_dates, y=sp_pct,
+                name="S&P 500",
+                line=dict(color="#4a9eff", width=1.5),
+                hovertemplate='%{x|%b %d}<br>SPY: %{y:+.1f}%<extra></extra>',
+            ))
+
+    if gold_data is not None:
+        common_dates = [d for d in date_list if d in gold_data.index]
+        if common_dates:
+            gold_base = gold_data.loc[common_dates[0]]
+            gold_pct = [(gold_data.loc[d] - gold_base) / gold_base * 100
+                        for d in common_dates if d in gold_data.index]
+            fig.add_trace(go.Scatter(
+                x=common_dates, y=gold_pct,
+                name="Gold",
+                line=dict(color="#ffd700", width=1.5),
+                hovertemplate='%{x|%b %d}<br>Gold: %{y:+.1f}%<extra></extra>',
+            ))
+
+    fig.add_hline(y=0, line_color="#555555", line_width=1)
+
+    fig.update_layout(
+        title=dict(text="% Return vs Bitcoin & S&P 500",
+                   font=dict(color="#f7931a", size=13, family="IBM Plex Mono")),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="IBM Plex Mono", color="#7eb8d4", size=11),
+        margin=dict(t=50, b=40, l=60, r=20),
+        height=320,
+        hovermode='x unified',
+        xaxis=dict(gridcolor="#1e3a5f", color="#4a7a9b", showgrid=False),
+        yaxis=dict(gridcolor="#222222", color="#4a7a9b", ticksuffix="%"),
+        legend=dict(font=dict(size=11), bgcolor="rgba(0,0,0,0)",
+                    orientation="h", y=-0.15),
+    )
+    return fig
+
+
+# ─── Sidebar — edit portfolio ─────────────────────────────────────────────────
+def generate_holdings_table(display_df, df):
+    TH = ("padding:14px 12px;text-align:right;color:#f7931a;"
+          "font-family:'Inter',sans-serif;font-size:11px;font-weight:600;"
+          "text-transform:uppercase;letter-spacing:1.5px;white-space:nowrap;")
+    TH_LEFT = TH.replace("text-align:right;", "text-align:left;")
+    TH_SORT = TH + "cursor:pointer;"
+
+    html = (
+        "<style>"
+        "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=IBM+Plex+Mono:wght@400;600;700&display=swap');"
+        ".holdings-row:hover td { background: #1a1a1a !important; }"
+        "</style>"
+        '<div class="holdings-table" style="width:100%;overflow:visible;">'
+        '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:12px;">'
+        "<thead>"
+        f'<tr style="background:linear-gradient(135deg,#1a1a1a,#222);border-bottom:2px solid #f7931a;">'
+        f'<th style="{TH_LEFT}">Asset</th>'
+        f'<th style="{TH}">Price (USD)</th>'
+        f'<th style="{TH}">Qty</th>'
+        f'<th style="{TH}">AVG Price (USD)</th>'
+        f'<th style="{TH_SORT}" data-sortable="true">Value (USD)</th>'
+        f'<th style="{TH_SORT}" data-sortable="true">Value (CAD)</th>'
+        f'<th style="{TH_SORT}" data-sortable="true">P&amp;L (USD)</th>'
+        f'<th style="{TH_SORT}" data-sortable="true">Actual %</th>'
+        f'<th style="{TH_SORT}" data-sortable="true">Fixed %</th>'
+        f'<th style="{TH}">Drift</th>'
+        f'<th style="{TH}">Target % 1</th>'
+        f'<th style="{TH}">Target % 2</th>'
+        f'<th style="{TH}">Target % 3</th>'
+        "</tr></thead><tbody>"
+    )
+
+    DOT_COLOR = {"stock": "#4a9eff", "etf": "#4a9eff", "crypto": "#f7931a", "cash": "#00d4aa"}
+    TD  = "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#e0e0e0;"
+
+
+    row_index = 0
+    for _, row in display_df.iterrows():
+        orig = df[df["ticker"] == row["Asset"]]
+        if orig.empty:
+            continue
+
+        o         = orig.iloc[0]
+        is_cash   = o["type"] == "cash"
+        atype     = o["type"]
+        gain_usd  = o["gain_usd"]
+        gain_pct  = o["gain_pct"]
+        alloc_pct = o["alloc_pct"]
+        drift_pct = o["drift_pct"]
+        target1   = o["target_pct"]
+        target2   = o.get("target_pct_2", 0)
+        target3   = o.get("target_pct_3", 0)
+
+        # Colored type dot
+        dc  = DOT_COLOR.get(atype, "#888888")
+        dot = (f'<span style="display:inline-block;width:7px;height:7px;border-radius:50%;'
+               f'background:{dc};margin-right:8px;vertical-align:middle;"></span>')
+
+        # Actual % cell
+        bar_cell = f'<td style="text-align:right;padding:12px;border-bottom:1px solid #1e1e1e;color:#e0e0e0;">{alloc_pct:.1f}%</td>'
+
+        CASH_DASH = "padding:12px;text-align:right;color:#444444;font-family:'IBM Plex Mono',monospace;"
+        CASH_PCT  = "padding:12px;text-align:right;color:#888888;font-family:'IBM Plex Mono',monospace;"
+        if is_cash:
+            html += (
+                f'<tr class="holdings-row" style="background-color:#1a1510 !important;border-top:2px solid #333333;" data-original-index="{row_index}">'
+                f'<td style="padding:12px;color:#f7931a;font-weight:700;font-family:\'IBM Plex Mono\',monospace;">{dot}{row["Asset"]}</td>'
+                f'<td style="{CASH_DASH}">—</td>'
+                f'<td style="{CASH_DASH}">—</td>'
+                f'<td style="{CASH_DASH}">—</td>'
+                f'<td style="padding:12px;text-align:right;color:#ffffff;font-weight:600;font-family:\'IBM Plex Mono\',monospace;">{row["Value (USD)"]}</td>'
+                f'<td style="padding:12px;text-align:right;color:#ffffff;font-weight:600;font-family:\'IBM Plex Mono\',monospace;">{row["Value (CAD)"]}</td>'
+                f'<td style="{CASH_DASH}">—</td>'
+                f'<td style="{CASH_PCT}">{alloc_pct:.1f}%</td>'
+                f'<td style="{CASH_PCT}">{row["Fixed %"]}</td>'
+                f'<td style="{CASH_DASH}">—</td>'
+                f'<td style="{CASH_DASH}">—</td>'
+                f'<td style="{CASH_DASH}">—</td>'
+                f'<td style="{CASH_DASH}">—</td>'
+                f'</tr>'
+            )
+        else:
+            # P&L two-line
+            pl_color = "#00d4aa" if gain_usd >= 0 else "#ff6b35"
+            pl_sign  = "+" if gain_usd >= 0 else ""
+            pl_html  = (
+                f'<div style="color:{pl_color};font-weight:600;font-size:13px;">{pl_sign}${gain_usd:,.2f}</div>'
+                f'<div style="color:{pl_color};font-size:11px;opacity:0.8;">({pl_sign}{gain_pct:.1f}%)</div>'
+            )
+
+            # Drift color
+            drift_color = "#00d4aa" if drift_pct > 0 else ("#ff6b35" if drift_pct < 0 else "#555555")
+
+            # Target cell styles (highlight if gain_pct reached that target)
+            def _t(target):
+                if gain_pct >= target and target > 0:
+                    return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;background:rgba(0,212,170,0.15);color:#00d4aa;font-weight:600;"
+                return f"padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#555555;"
+
+            row_bg = "#111111" if row_index % 2 == 0 else "#161616"
+            html += (
+                f'<tr class="holdings-row" style="background:{row_bg};transition:background 0.15s ease;" data-original-index="{row_index}">'
+                f'<td style="padding:12px;border-bottom:1px solid #1e1e1e;font-weight:700;font-size:13px;color:#ffffff;">{dot}{row["Asset"]}</td>'
+                f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{row["Price (USD)"]}</td>'
+                f'<td style="{TD}">{row["Qty"]}</td>'
+                f'<td style="{TD}">{row["AVG Price (USD)"]}</td>'
+                f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{row["Value (USD)"]}</td>'
+                f'<td style="{TD}">{row["Value (CAD)"]}</td>'
+                f'<td style="position:static;padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;">{pl_html}</td>'
+                f'{bar_cell}'
+                f'<td style="{TD}">{row["Fixed %"]}</td>'
+                f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:{drift_color};font-weight:600;">{row["Drift"]}</td>'
+                f'<td style="{_t(target1)}">{row["Target % 1"]}</td>'
+                f'<td style="{_t(target2)}">{row["Target % 2"]}</td>'
+                f'<td style="{_t(target3)}">{row["Target % 3"]}</td>'
+                f'</tr>'
+            )
+        row_index += 1
+
+    html += (
+        "</tbody></table></div>"
+        "<script>"
+        "(function() {"
+        "const table = document.querySelector('.holdings-table table');"
+        "if (!table) return;"
+    )
+    html += """
+        let currentSortCol = null;
+        let currentSortDir = 'none'; // 'none', 'desc', 'asc'
+        const tbody = table.querySelector('tbody');
+        const headers = table.querySelectorAll('thead th[data-sortable="true"]');
+
+        function parseValue(text, headerIndex) {
+            const allHeaders = Array.from(table.querySelectorAll('thead th'));
+            const headerText = allHeaders[headerIndex].textContent.trim().replace(' ▼', '').replace(' ▲', '');
+            if (headerText.includes('Value') || headerText.includes('P&L')) {
+                const match = text.match(/[+-]?[\\d,]+\\.?\\d*/);
+                return match ? parseFloat(match[0].replace(/,/g, '')) : 0;
+            } else if (headerText.includes('%')) {
+                return parseFloat(text.replace('%', ''));
+            }
+            return 0;
+        }
+
+        headers.forEach((header) => {
+            header.addEventListener('click', function() {
+                const allHeaders = Array.from(table.querySelectorAll('thead th'));
+                const colIndex = allHeaders.indexOf(header);
+                if (currentSortCol === colIndex) {
+                    if (currentSortDir === 'none') { currentSortDir = 'desc'; }
+                    else if (currentSortDir === 'desc') { currentSortDir = 'asc'; }
+                    else { currentSortDir = 'none'; }
+                } else {
+                    currentSortCol = colIndex;
+                    currentSortDir = 'desc';
+                }
+                allHeaders.forEach(h => { h.textContent = h.textContent.replace(' ▼', '').replace(' ▲', ''); });
+                if (currentSortDir === 'desc') { header.textContent += ' ▼'; }
+                else if (currentSortDir === 'asc') { header.textContent += ' ▲'; }
+                if (currentSortDir !== 'none') {
+                    const rows = Array.from(tbody.querySelectorAll('tr'));
+                    rows.sort((a, b) => {
+                        const aVal = parseValue(a.cells[colIndex].textContent.trim(), colIndex);
+                        const bVal = parseValue(b.cells[colIndex].textContent.trim(), colIndex);
+                        return currentSortDir === 'desc' ? bVal - aVal : aVal - bVal;
+                    });
+                    rows.forEach(row => tbody.appendChild(row));
+                } else {
+                    const rows = Array.from(tbody.querySelectorAll('tr'));
+                    rows.sort((a, b) => parseInt(a.dataset.originalIndex || 0) - parseInt(b.dataset.originalIndex || 0));
+                    rows.forEach(row => tbody.appendChild(row));
+                }
+            });
+        });
+    })();
+    </script>"""
+
+    return html
+
+# ─── Sidebar — edit portfolio ─────────────────────────────────────────────────
+def sidebar_editor(portfolio, prices):
+    st.sidebar.markdown("## ⚙️ Portfolio Settings")
+
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("### Holdings")
+
+    updated_holdings = []
+    for i, h in enumerate(portfolio["holdings"]):
+        with st.sidebar.expander(f"{h['ticker']}", expanded=False):
+            if h.get("type") == "cash":
+                usdcad_rate = prices.get("USDCAD", portfolio.get("usd_cad_rate", 1.38))
+
+                # Seed session_state defaults from saved qty (USD amount)
+                if f"v_usd_{i}" not in st.session_state:
+                    st.session_state[f"v_usd_{i}"] = float(h["qty"])
+                if f"v_cad_{i}" not in st.session_state:
+                    st.session_state[f"v_cad_{i}"] = float(h["qty"]) * usdcad_rate
+
+                def _on_usd_change(idx=i, rate=usdcad_rate):
+                    st.session_state[f"v_cad_{idx}"] = st.session_state[f"v_usd_{idx}"] * rate
+
+                def _on_cad_change(idx=i, rate=usdcad_rate):
+                    st.session_state[f"v_usd_{idx}"] = st.session_state[f"v_cad_{idx}"] / rate
+
+                st.number_input("Value (USD)", min_value=0.0, format="%.2f",
+                                key=f"v_usd_{i}", on_change=_on_usd_change)
+                st.number_input("Value (CAD)", min_value=0.0, format="%.2f",
+                                key=f"v_cad_{i}", on_change=_on_cad_change)
+
+                value_usd = st.session_state[f"v_usd_{i}"]
+                updated_holdings.append({
+                    "name": h["name"], "ticker": h["ticker"], "type": "cash",
+                    "qty": value_usd, "acb_usd": 1.0,
+                    "target_pct": h.get("target_pct", 0),
+                    "target_pct_2": h.get("target_pct_2", 0),
+                    "target_pct_3": h.get("target_pct_3", 0),
+                    "fixed_pct": h.get("fixed_pct", 0),
+                })
+            else:
+                asset  = st.text_input("Asset",  value=h["ticker"], key=f"as{i}")
+                _type_opts = ["stock", "etf", "crypto"]
+                _cur_type  = h.get("type", "crypto")
+                if _cur_type not in _type_opts:
+                    _cur_type = "crypto"
+                selected_type = st.selectbox("Type", _type_opts,
+                                             index=_type_opts.index(_cur_type),
+                                             key=f"type_{i}")
+                fixed   = st.number_input("Fixed %", value=float(h.get("fixed_pct", 0)),
+                                         min_value=0.0, max_value=100.0, key=f"f{i}", format="%.1f")
+                price = prices.get(h["ticker"], 0)
+                current_value = float(h["qty"]) * price
+                value_usd = st.number_input("Value (USD)", value=current_value,
+                                            min_value=0.0, key=f"v{i}", format="%.2f")
+                qty = value_usd / price if price > 0 else float(h["qty"])
+                st.write(f"Quantity: {qty:.4f}")
+                acb    = st.number_input("AVG Price (USD)", value=float(h["acb_usd"]),
+                                         min_value=0.0, key=f"a{i}", format="%.2f")
+                tgt    = st.number_input("Target % 1", value=float(h.get("target_pct", 0)),
+                                         min_value=0.0, max_value=100.0, key=f"t{i}", format="%.1f")
+                tgt2   = st.number_input("Target % 2", value=float(h.get("target_pct_2", 0)),
+                                         min_value=0.0, max_value=100.0, key=f"t2{i}", format="%.1f")
+                tgt3   = st.number_input("Target % 3", value=float(h.get("target_pct_3", 0)),
+                                         min_value=0.0, max_value=100.0, key=f"t3{i}", format="%.1f")
+
+                st.markdown("---")
+                st.markdown("### BUY / SELL")
+
+                buy_tab, sell_tab = st.tabs(["🟢 BUY", "🔴 SELL"])
+
+                buy_price = 0.0
+                buy_qty = 0.0
+                sell_price = 0.0
+                sell_qty = 0.0
+
+                with buy_tab:
+                    buy_price = st.number_input("Buy Price (USD)", min_value=0.0,
+                                                key=f"buy_price_{i}", format="%.2f")
+                    buy_qty = st.number_input("Buy Quantity", min_value=0.0,
+                                              key=f"buy_qty_{i}", format="%.2f")
+                    total_cost = buy_price * buy_qty
+                    new_qty = qty + buy_qty
+                    new_avg_price = (qty * acb + buy_qty * buy_price) / new_qty if new_qty > 0 else acb
+
+                    st.write(f"• Total Cost: ${total_cost:,.2f}")
+                    st.write(f"• New Quantity: {new_qty:.4f}")
+                    st.write(f"• New AVG Price (USD): ${new_avg_price:,.4f}")
+
+                    buy_date     = st.date_input("Date", value=datetime.now().date(),
+                                                  key=f"buy_date_{i}")
+                    buy_emotion  = st.selectbox("Emotion",
+                                                ["neutral", "confident", "fomo", "fearful", "greedy"],
+                                                key=f"buy_emotion_{i}")
+                    buy_strategy = st.selectbox("Strategy",
+                                                ["dca", "rebalance", "momentum", "fundamental", "other"],
+                                                key=f"buy_strategy_{i}")
+                    buy_notes    = st.text_area("Notes", key=f"buy_notes_{i}", height=60)
+
+                    if st.button("✅ Confirm Buy", key=f"buy_confirm_{i}"):
+                        if buy_qty > 0:
+                            # Load fresh from disk to avoid stale data
+                            fresh = load_portfolio()
+
+                            # Find and update the holding in fresh data
+                            new_qty = buy_qty
+                            new_acb = buy_price
+                            for holding in fresh["holdings"]:
+                                if holding["ticker"] == h["ticker"]:
+                                    old_qty  = holding["qty"]
+                                    old_acb  = holding["acb_usd"]
+                                    new_qty  = old_qty + buy_qty
+                                    new_acb  = (old_qty * old_acb + buy_qty * buy_price) / new_qty
+                                    holding["qty"]     = new_qty
+                                    holding["acb_usd"] = new_acb
+                                    break
+
+                            fresh.setdefault("trades", []).append({
+                                "id":           str(uuid.uuid4()),
+                                "date":         str(buy_date),
+                                "ticker":       h["ticker"].upper(),
+                                "action":       "BUY",
+                                "qty":          buy_qty,
+                                "price_usd":    buy_price,
+                                "total_usd":    buy_price * buy_qty,
+                                "fees_usd":     0.0,
+                                "notes":        buy_notes,
+                                "emotion":      buy_emotion,
+                                "strategy":     buy_strategy,
+                                "realized_pnl": None,
+                            })
+
+                            save_portfolio(fresh)
+                            for key in [f"v{i}", f"buy_price_{i}", f"buy_qty_{i}",
+                                        f"sell_price_{i}", f"sell_qty_{i}"]:
+                                st.session_state.pop(key, None)
+                            st.session_state["_force_reload"] = True
+                            st.success(f"✅ Bought {buy_qty:.2f} {h['ticker']} @ ${buy_price:.2f} | New Qty: {new_qty:.4f}")
+                            st.rerun()
+                        else:
+                            st.error("Enter a buy quantity greater than 0.")
+
+                with sell_tab:
+                    sell_price = st.number_input("Sell Price (USD)", min_value=0.0,
+                                                 key=f"sell_price_{i}", format="%.2f")
+                    sell_qty = st.number_input("Sell Quantity", min_value=0.0,
+                                               key=f"sell_qty_{i}", format="%.2f")
+                    total_proceeds = sell_price * sell_qty
+                    realized_pl = (sell_price - acb) * sell_qty
+                    new_qty_sell = qty - sell_qty
+
+                    if sell_qty > qty:
+                        st.error("Sell quantity cannot exceed current quantity")
+
+                    st.write(f"• Total Proceeds: ${total_proceeds:,.2f}")
+                    st.write(f"• Realized P&L: ${realized_pl:,.2f}")
+                    st.write(f"• New Quantity: {new_qty_sell:.4f}")
+                    st.write(f"• AVG Price (USD): ${acb:,.4f}")
+
+                    sell_date     = st.date_input("Date", value=datetime.now().date(),
+                                                   key=f"sell_date_{i}")
+                    sell_emotion  = st.selectbox("Emotion",
+                                                  ["neutral", "confident", "fomo", "fearful", "greedy"],
+                                                  key=f"sell_emotion_{i}")
+                    sell_strategy = st.selectbox("Strategy",
+                                                  ["dca", "rebalance", "momentum", "fundamental", "other"],
+                                                  key=f"sell_strategy_{i}")
+                    sell_notes    = st.text_area("Notes", key=f"sell_notes_{i}", height=60)
+
+                    if st.button("✅ Confirm Sell", key=f"sell_confirm_{i}"):
+                        if sell_qty <= 0:
+                            st.error("Enter a sell quantity greater than 0.")
+                        else:
+                            # Load fresh from disk
+                            fresh = load_portfolio()
+
+                            # Find and update holding
+                            realized_pnl = 0.0
+                            for holding in fresh["holdings"]:
+                                if holding["ticker"] == h["ticker"]:
+                                    if sell_qty > holding["qty"]:
+                                        st.error("Sell quantity cannot exceed current quantity")
+                                        st.stop()
+                                    realized_pnl = (sell_price - holding["acb_usd"]) * sell_qty
+                                    holding["qty"] -= sell_qty
+                                    break
+
+                            fresh.setdefault("trades", []).append({
+                                "id":           str(uuid.uuid4()),
+                                "date":         str(sell_date),
+                                "ticker":       h["ticker"].upper(),
+                                "action":       "SELL",
+                                "qty":          sell_qty,
+                                "price_usd":    sell_price,
+                                "total_usd":    sell_price * sell_qty,
+                                "fees_usd":     0.0,
+                                "notes":        sell_notes,
+                                "emotion":      sell_emotion,
+                                "strategy":     sell_strategy,
+                                "realized_pnl": realized_pnl,
+                            })
+
+                            save_portfolio(fresh)
+                            for key in [f"v{i}", f"buy_price_{i}", f"buy_qty_{i}",
+                                        f"sell_price_{i}", f"sell_qty_{i}"]:
+                                st.session_state.pop(key, None)
+                            st.session_state["_force_reload"] = True
+                            pnl_sign = "+" if realized_pnl >= 0 else ""
+                            st.success(f"✅ Sold {sell_qty:.2f} {h['ticker']} @ ${sell_price:.2f} | P&L: {pnl_sign}${realized_pnl:,.2f}")
+                            st.rerun()
+
+                # After a confirmed trade, reload qty/acb from disk
+                # to avoid overwriting with stale widget values
+                _fresh = load_portfolio()
+                _h_fresh = next(
+                    (x for x in _fresh["holdings"] if x["ticker"] == h["ticker"]),
+                    None
+                )
+                _qty_final = _h_fresh["qty"]     if _h_fresh else qty
+                _acb_final = _h_fresh["acb_usd"] if _h_fresh else acb
+
+                updated_holdings.append({
+                    "name": asset, "ticker": asset, "type": selected_type,
+                    "qty": _qty_final, "acb_usd": _acb_final,
+                    "target_pct": tgt, "target_pct_2": tgt2,
+                    "target_pct_3": tgt3, "fixed_pct": fixed
+                })
+
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("### Add New Asset")
+    with st.sidebar.expander("+ Add", expanded=False):
+        # Type first — determines which API to call
+        type_options = ["crypto", "stock"]
+        new_type = st.selectbox("Type", type_options, index=0, key="new_type")
+
+        new_asset = st.text_input("Ticker (e.g. AAPL, BTC, PEPE)", key="new_as").strip().upper()
+
+        # Re-fetch when ticker OR type changes
+        prev_key = st.session_state.get("_new_as_prev", ("", ""))
+        cur_key  = (new_asset, new_type)
+        if new_asset != prev_key[0] or new_type != prev_key[1]:
+            st.session_state["_new_as_prev"] = cur_key
+            if new_asset:
+                with st.spinner("Searching..."):
+                    lp, src, cgid = fetch_single_price(new_asset, new_type)
+                st.session_state["_new_lookup"] = (lp, src, cgid)
+                if lp and lp > 0:
+                    st.session_state["new_a"] = float(lp)
+            else:
+                st.session_state["_new_lookup"] = None
+                st.session_state.pop("new_a", None)
+
+        # Resolve lookup result
+        lookup     = st.session_state.get("_new_lookup")
+        live_price = 0.0
+        cg_id      = None
+
+        if new_asset and lookup is not None:
+            lp, src, cgid = lookup
+            if lp and lp > 0:
+                live_price = lp
+                cg_id      = cgid
+                api_label  = "CoinGecko" if src == "coingecko" else "yfinance"
+                st.success(f"✅ ${live_price:,.4f} · {api_label}")
+            else:
+                st.error("❌ Ticker not found")
+
+        new_value_usd = st.number_input("Value (USD)", min_value=0.0, key="new_v", format="%.2f")
+
+        # Bug 2: quantity = value / live_price (not acb)
+        new_qty = new_value_usd / live_price if live_price > 0 else 0.0
+        st.write(f"Quantity: {new_qty:.4f}")
+
+        # Bug 1: AVG Price auto-filled via session_state["new_a"]
+        new_acb  = st.number_input("AVG Price (USD)", min_value=0.0, key="new_a", format="%.4f")
+        new_tgt  = st.number_input("Target % 1",  min_value=0.0, max_value=100.0, key="new_t",  format="%.1f")
+        new_tgt2 = st.number_input("Target % 2",  min_value=0.0, max_value=100.0, key="new_t2", format="%.1f")
+        new_tgt3 = st.number_input("Target % 3",  min_value=0.0, max_value=100.0, key="new_t3", format="%.1f")
+        new_fixed = st.number_input("Fixed %",    min_value=0.0, max_value=100.0, key="new_f",  format="%.1f")
+
+        if st.button("Add Asset"):
+            if not new_asset:
+                st.error("Enter a ticker.")
+            elif not live_price:
+                st.error("❌ Ticker not found — cannot add.")
+            else:
+                updated_holdings.append({
+                    "name": new_asset, "ticker": new_asset, "type": new_type,
+                    "qty": new_qty, "acb_usd": new_acb,
+                    "target_pct": new_tgt, "target_pct_2": new_tgt2, "target_pct_3": new_tgt3,
+                    "fixed_pct": new_fixed, "alert_low": None, "alert_high": None,
+                })
+                # Persist CoinGecko mapping so fetch_prices() works for new crypto
+                if cg_id:
+                    COINGECKO_MAP[new_asset] = cg_id
+                # Bug 3: save first, then clear + dirty flag + rerun
+                portfolio["holdings"] = updated_holdings
+                save_portfolio(portfolio)
+                for k in ["new_as", "new_v", "new_a", "new_t", "new_t2", "new_t3", "new_f",
+                          "new_type", "_new_as_prev", "_new_lookup"]:
+                    st.session_state.pop(k, None)
+                st.session_state["portfolio_dirty"] = True
+                st.success(f"✅ {new_asset} added!")
+                st.rerun()
+
+    portfolio["holdings"] = updated_holdings
+    save_portfolio(portfolio)
+
+    return portfolio
+
+
+# ─── Universal ticker price lookup ──────────────────────────────────────────
+def fetch_single_price(ticker: str, asset_type: str = "stock") -> tuple:
+    """Returns (price, source, cg_id).
+    Strict routing: stocks → yfinance only; crypto → CoinGecko only.
+    """
+    t = ticker.strip().upper()
+    if not t:
+        return 0.0, "not_found", None
+
+    if asset_type == "stock":
+        try:
+            p = float(yf.Ticker(t).fast_info.last_price)
+            if p and p > 0:
+                return p, "yfinance", None
+        except Exception:
+            pass
+        return 0.0, "not_found", None
+
+    # crypto — always CoinGecko, never yfinance
+    # Step 1: known mapping
+    known_id = COINGECKO_MAP.get(t)
+    if known_id:
+        try:
+            resp = requests.get(
+                f"https://api.coingecko.com/api/v3/simple/price?ids={known_id}&vs_currencies=usd",
+                timeout=5,
+            ).json()
+            price = resp.get(known_id, {}).get("usd", 0)
+            if price and price > 0:
+                return float(price), "coingecko", known_id
+        except Exception:
+            pass
+
+    # Step 2: search by symbol (prefer exact symbol match)
+    try:
+        coins = requests.get(
+            f"https://api.coingecko.com/api/v3/search?query={t}", timeout=5
+        ).json().get("coins", [])
+        match = next(
+            (c for c in coins if c["symbol"].upper() == t),
+            coins[0] if coins else None,
+        )
+        if match:
+            cg_id = match["id"]
+            resp = requests.get(
+                f"https://api.coingecko.com/api/v3/simple/price?ids={cg_id}&vs_currencies=usd",
+                timeout=5,
+            ).json()
+            price = resp.get(cg_id, {}).get("usd", 0)
+            if price and price > 0:
+                COINGECKO_MAP[t] = cg_id
+                return float(price), "coingecko", cg_id
+    except Exception:
+        pass
+
+    return 0.0, "not_found", None
+
+
+# ─── Stock Fundamentals ───────────────────────────────────────────────────────
+INDUSTRY_PE_FALLBACK = {
+    "MSFT": 32, "NVDA": 45, "AAPL": 28, "TSLA": 60,
+    "META": 25, "AMZN": 40, "GOOGL": 22, "GLD": 0,
+    "AVGO": 35,
+    "default": 25,
+}
+MAG8_TICKERS = ["AAPL", "META", "AMZN", "GOOGL", "TSLA", "AVGO"]
+
+
+@st.cache_data(ttl=3600)
+def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
+    """Fetch key fundamental metrics for stock tickers via yfinance."""
+    result = {}
+    for ticker in tickers:
+        try:
+            yf_obj = yf.Ticker(ticker)
+            info   = yf_obj.info
+            current_price = info.get("currentPrice") or info.get("regularMarketPrice") or 0
+            target_price  = info.get("targetMeanPrice") or 0
+            upside = ((target_price - current_price) / current_price * 100) if current_price > 0 and target_price > 0 else None
+
+            trailing_pe = info.get("trailingPE")
+            industry_pe = (info.get("industryPe") or info.get("industryTrailingPE")
+                           or INDUSTRY_PE_FALLBACK.get(ticker.upper())
+                           or INDUSTRY_PE_FALLBACK["default"])
+
+            # QoQ revenue growth from quarterly financials
+            qoq = None
+            try:
+                qf       = yf_obj.quarterly_financials
+                revenues = qf.loc["Total Revenue"]
+                if len(revenues) >= 2:
+                    qoq = (revenues.iloc[0] - revenues.iloc[1]) / abs(revenues.iloc[1]) * 100
+            except Exception:
+                pass
+
+            # PEG — always prefer yfinance direct field, explicit None check
+            peg = info.get("pegRatio")
+            if peg is None:
+                peg = info.get("trailingPegRatio")
+            if peg is None and trailing_pe is not None and trailing_pe > 0:
+                eg = info.get("earningsGrowth")
+                if eg is None:
+                    eg = info.get("earningsQuarterlyGrowth")
+                if eg is not None and eg > 0:
+                    growth_pct = eg * 100
+                    if growth_pct > 0:
+                        calc = round(trailing_pe / growth_pct, 2)
+                        peg = calc if 0.1 <= calc <= 10 else None
+
+            result[ticker] = {
+                "pe":          trailing_pe,
+                "fwd_pe":      info.get("forwardPE"),
+                "industry_pe": industry_pe,
+                "peg":         peg,
+                "eps":         info.get("trailingEps"),
+                "rev_growth":  info.get("revenueGrowth"),  # decimal YoY
+                "rev_qoq":     qoq,                        # percent QoQ
+                "margin":      info.get("profitMargins"),
+                "de_ratio":    info.get("debtToEquity"),
+                "roe":         info.get("returnOnEquity"),
+                "upside":      upside,
+            }
+        except Exception:
+            result[ticker] = {}
+    return result
+
+
+def _fmt(val, fmt="", suffix="", na="—"):
+    if val is None or (isinstance(val, float) and val != val):
+        return na
+    try:
+        return f"{val:{fmt}}{suffix}"
+    except Exception:
+        return na
+
+
+def _badge(text, bg, fg="#000000"):
+    return (f'<span style="background:{bg}; color:{fg}; padding:2px 5px; '
+            f'border-radius:3px; font-weight:600; white-space:nowrap;">{text}</span>')
+
+
+def _rated_cell(value, text, low_good=True, thresholds=None):
+    """Return html for a light-theme colored badge. Green/yellow/red pastel."""
+    NA = '<span style="color:#bbbbbb;">—</span>'
+    if value is None:
+        return NA, None
+    if thresholds is None:
+        thresholds = (0.5, 1.5)
+    lo, hi = thresholds
+    if low_good:
+        if value <= lo:   bg, fg = "#d4f5ee", "#007a5e"
+        elif value <= hi: bg, fg = "#fff8cc", "#8a6d00"
+        else:             bg, fg = "#ffe0d4", "#cc3300"
+    else:
+        if value >= hi:   bg, fg = "#d4f5ee", "#007a5e"
+        elif value >= lo: bg, fg = "#fff8cc", "#8a6d00"
+        else:             bg, fg = "#ffe0d4", "#cc3300"
+    return _badge(text, bg, fg), bg
+
+
+def generate_fundamentals_table(fund: dict, holding_tickers: set = None, mag8_tickers: list = None) -> str:
+    holding_tickers = holding_tickers or set()
+    mag8_tickers    = mag8_tickers or []
+    headers = [
+        ("Asset",          ""),
+        ("P/E",            "Price / Earnings"),
+        ("Fwd P/E",        "Next year est."),
+        ("vs Industry",    "Sector avg"),
+        ("PEG",            "P/E / Growth"),
+        ("EPS",            "Earnings per share"),
+        ("Rev Growth",     "Revenue YoY + QoQ"),
+        ("Net Margin",     "Profit / Revenue"),
+        ("Debt/Eq",        "Leverage ratio"),
+        ("ROE",            "Return on equity"),
+        ("Analyst Upside", "Analyst price target"),
+    ]
+
+    CB  = "padding:8px 10px; border:1px solid #e0e0e0; min-width:100px; font-size:12px;"
+    th_r = f'style="{CB} text-align:right; background:#f5f5f5; color:#1a1a1a; font-weight:600; white-space:nowrap;"'
+    th_l = f'style="{CB} text-align:left;  background:#f5f5f5; color:#1a1a1a; font-weight:600;"'
+    sb_r = f'style="{CB} text-align:right; background:#fafafa; color:#888888; font-style:italic; font-size:10px;"'
+    sb_l = f'style="{CB} text-align:left;  background:#fafafa; color:#888888; font-style:italic; font-size:10px;"'
+
+    html = ('<div style="overflow-x:auto; margin-top:8px; background:#ffffff; padding:4px;">'
+            '<table style="border-collapse:collapse; font-family:\'IBM Plex Mono\',monospace;'
+            ' font-size:12px; width:100%; background:#ffffff;">\n<thead>\n<tr>\n')
+    for i, (col, _) in enumerate(headers):
+        html += f'  <th {th_l if i == 0 else th_r}>{col}</th>\n'
+    html += '</tr>\n<tr>\n'
+    for i, (_, sub) in enumerate(headers):
+        html += f'  <td {sb_l if i == 0 else sb_r}>{sub}</td>\n'
+    html += '</tr>\n</thead>\n<tbody>\n'
+
+    NA_SPAN = '<span style="color:#bbbbbb;">—</span>'
+    SEPARATOR = (
+        '<tr><td colspan="11" style="padding:4px 12px; background:#f0f0f0; '
+        'font-family:\'IBM Plex Mono\',monospace; font-size:10px; color:#999999; '
+        'font-style:italic; border-top:2px solid #e0e0e0;">'
+        'Magnificent 8 benchmark</td></tr>\n'
+    )
+
+    holding_rows = [(t, d) for t, d in fund.items() if t.upper() not in mag8_tickers]
+    mag8_rows    = [(t, d) for t, d in fund.items() if t.upper() in mag8_tickers]
+    all_rows     = holding_rows + ([(None, None)] if mag8_rows else []) + mag8_rows
+
+    idx = 0
+    for ticker, d in all_rows:
+        if ticker is None:
+            html += SEPARATOR
+            continue
+
+        is_holding = ticker.upper() in holding_tickers
+        is_mag8    = ticker.upper() in mag8_tickers
+        row_bg  = "#fafafa" if is_mag8 and not is_holding else ("#ffffff" if idx % 2 == 0 else "#f9f9f9")
+        td_base = f"{CB} background:{row_bg}; color:#1a1a1a;"
+        td_r    = f'style="{td_base} text-align:right;"'
+        td_wide = f'style="{td_base} text-align:left; min-width:220px;"'
+
+        if is_holding:
+            asset_label = (f'<span style="color:#f7931a;">★</span>'
+                           f'<span style="font-weight:600;"> {ticker}</span>')
+        else:
+            asset_label = ticker
+        td_l = f'style="{td_base} text-align:left; font-weight:{"600" if is_holding else "400"};"'
+        idx += 1
+
+        pe          = d.get("pe")
+        fwd_pe      = d.get("fwd_pe")
+        industry_pe = d.get("industry_pe")
+        peg         = d.get("peg")
+        eps         = d.get("eps")
+        rev         = d.get("rev_growth")
+        qoq         = d.get("rev_qoq")
+        margin      = d.get("margin")
+        de          = d.get("de_ratio")
+        roe         = d.get("roe")
+        upside      = d.get("upside")
+
+        pe_html, _     = _rated_cell(pe,     _fmt(pe,     ".1f"), low_good=True,  thresholds=(20, 35))
+        fwdpe_html, _  = _rated_cell(fwd_pe, _fmt(fwd_pe, ".1f"), low_good=True,  thresholds=(20, 35))
+
+        if industry_pe == 0:
+            vsind_html = '<span style="color:#888888; font-style:italic;">N/A — ETF</span>'
+        elif pe is not None and industry_pe:
+            ratio = pe / industry_pe
+            if ratio < 0.8:   label, bg, fg = "UNDERVALUED ↓", "#d4f5ee", "#007a5e"
+            elif ratio < 1.2: label, bg, fg = "FAIR ~",        "#fff8cc", "#8a6d00"
+            else:             label, bg, fg = "EXPENSIVE ↑",   "#ffe0d4", "#cc3300"
+            vsind_html = _badge(f"P/E {pe:.1f} vs {industry_pe} · {label}", bg, fg)
+        else:
+            vsind_html = NA_SPAN
+
+        peg_html, _    = _rated_cell(peg, _fmt(peg, ".2f"), low_good=True, thresholds=(1, 2))
+        eps_html = _rated_cell(eps, f"${eps:.2f}", low_good=False, thresholds=(0, 3))[0] if eps is not None else NA_SPAN
+
+        parts = []
+        if rev is not None:
+            s = "+" if rev > 0 else ""
+            yoy_pct = rev * 100
+            if yoy_pct > 10:   bg, fg = "#d4f5ee", "#007a5e"
+            elif yoy_pct >= 0: bg, fg = "#fff8cc", "#8a6d00"
+            else:              bg, fg = "#ffe0d4", "#cc3300"
+            parts.append(_badge(f"YoY {s}{yoy_pct:.1f}%", bg, fg))
+        if qoq is not None:
+            s = "+" if qoq > 0 else ""
+            if qoq > 10:   bg, fg = "#d4f5ee", "#007a5e"
+            elif qoq >= 0: bg, fg = "#fff8cc", "#8a6d00"
+            else:          bg, fg = "#ffe0d4", "#cc3300"
+            parts.append(_badge(f"QoQ {s}{qoq:.1f}%", bg, fg))
+        rev_html = '<br>'.join(parts) if parts else NA_SPAN
+
+        margin_html = _rated_cell(margin, f"{margin*100:.1f}%", low_good=False, thresholds=(0.10, 0.20))[0] if margin is not None else NA_SPAN
+        de_html     = _rated_cell(de,     _fmt(de, ".2f"),        low_good=True,  thresholds=(0.5, 1.5))[0]  if de     is not None else NA_SPAN
+        roe_html    = _rated_cell(roe,    f"{roe*100:.1f}%",      low_good=False, thresholds=(0.05, 0.15))[0] if roe    is not None else NA_SPAN
+
+        if upside is not None:
+            arrow = "↑" if upside >= 0 else "↓"
+            s     = "+" if upside >= 0 else ""
+            up_html = _rated_cell(upside, f"{s}{upside:.1f}% {arrow}", low_good=False, thresholds=(0, 10))[0]
+        else:
+            up_html = NA_SPAN
+
+        html += (f'<tr>'
+                 f'<td {td_l}>{asset_label}</td>'
+                 f'<td {td_r}>{pe_html}</td>'
+                 f'<td {td_r}>{fwdpe_html}</td>'
+                 f'<td {td_wide}>{vsind_html}</td>'
+                 f'<td {td_r}>{peg_html}</td>'
+                 f'<td {td_r}>{eps_html}</td>'
+                 f'<td {td_r}>{rev_html}</td>'
+                 f'<td {td_r}>{margin_html}</td>'
+                 f'<td {td_r}>{de_html}</td>'
+                 f'<td {td_r}>{roe_html}</td>'
+                 f'<td {td_r}>{up_html}</td>'
+                 f'</tr>\n')
+
+    html += ('</tbody>\n</table>\n</div>\n'
+             '<div style="margin-top:10px; font-size:11px; color:#888888;'
+             ' font-family:\'IBM Plex Mono\',monospace;">'
+             'Legend: '
+             '<span style="background:#d4f5ee;color:#007a5e;padding:1px 5px;border-radius:2px;font-weight:600;">■ Good</span>&nbsp; '
+             '<span style="background:#fff8cc;color:#8a6d00;padding:1px 5px;border-radius:2px;font-weight:600;">■ Fair</span>&nbsp; '
+             '<span style="background:#ffe0d4;color:#cc3300;padding:1px 5px;border-radius:2px;font-weight:600;">■ Watch</span>&nbsp; '
+             '<span style="color:#bbbbbb;">— No data</span>'
+             '</div>')
+    return html
+
+
+# ─── Crypto Health Monitor ────────────────────────────────────────────────────
+# Holdings → underlying crypto mapping
+HEALTH_MONITOR_MAP = {
+    "IBIT": {"display": "BTC",  "coingecko_id": "bitcoin",   "binance_symbol": "BTCUSDT"},
+    "ETHA": {"display": "ETH",  "coingecko_id": "ethereum",  "binance_symbol": "ETHUSDT"},
+    "SOL":  {"display": "SOL",  "coingecko_id": "solana",    "binance_symbol": "SOLUSDT"},
+    "LINK": {"display": "LINK", "coingecko_id": "chainlink", "binance_symbol": "LINKUSDT"},
+}
+
+
+@st.cache_data(ttl=300)
+def fetch_crypto_global() -> dict:
+    result = {}
+    try:
+        fng   = requests.get("https://api.alternative.me/fng/?limit=1", timeout=6).json()
+        entry = fng["data"][0]
+        result["fng_value"] = int(entry["value"])
+        result["fng_label"] = entry["value_classification"]
+    except Exception:
+        pass
+    try:
+        g = requests.get("https://api.coingecko.com/api/v3/global", timeout=8).json()["data"]
+        result["btc_dom"]    = g["market_cap_percentage"].get("btc")
+        result["total_mcap"] = g.get("total_market_cap", {}).get("usd")
+        result["mcap_change"]= g.get("market_cap_change_percentage_24h_usd")
+    except Exception:
+        pass
+    return result
+
+
+@st.cache_data(ttl=300)
+def _fetch_binance(symbol: str) -> dict:
+    """Fetch funding rate, OI, OI history, and L/S ratio from Binance public APIs."""
+    d = {}
+    try:
+        r = requests.get(f"https://fapi.binance.com/fapi/v1/premiumIndex?symbol={symbol}",
+                         timeout=5).json()
+        fr = r.get("lastFundingRate")
+        if fr is not None:
+            d["funding_rate"] = float(fr) * 100
+    except Exception:
+        pass
+    try:
+        r = requests.get(f"https://fapi.binance.com/fapi/v1/openInterest?symbol={symbol}",
+                         timeout=5).json()
+        d["oi"] = float(r["openInterest"])
+    except Exception:
+        pass
+    try:
+        r = requests.get(
+            f"https://fapi.binance.com/futures/data/openInterestHist"
+            f"?symbol={symbol}&period=1d&limit=2",
+            timeout=5,
+        ).json()
+        if len(r) >= 2:
+            oi_now  = float(r[-1]["sumOpenInterest"])
+            oi_prev = float(r[-2]["sumOpenInterest"])
+            if oi_prev > 0:
+                d["oi_change"] = (oi_now - oi_prev) / oi_prev * 100
+    except Exception:
+        pass
+    try:
+        r = requests.get(
+            f"https://fapi.binance.com/futures/data/globalLongShortAccountRatio"
+            f"?symbol={symbol}&period=1h&limit=1",
+            timeout=5,
+        ).json()
+        if r:
+            d["ls_ratio"] = float(r[0]["longShortRatio"])
+    except Exception:
+        pass
+    return d
+
+
+@st.cache_data(ttl=600)
+def fetch_all_ath() -> dict:
+    """Batch fetch ATH change % for all monitored coins in one CoinGecko call."""
+    ids = ",".join(e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values())
+    try:
+        resp = requests.get(
+            "https://api.coingecko.com/api/v3/coins/markets",
+            params={"vs_currency": "usd", "ids": ids},
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return {}
+        return {coin["id"]: coin.get("ath_change_percentage") for coin in resp.json()}
+    except Exception:
+        return {}
+
+
+@st.cache_data(ttl=3600)
+def fetch_all_30d_vols() -> dict:
+    """Compute 30d annualised volatility via yfinance using log returns."""
+    TICKER_MAP = {"BTC": "BTC-USD", "ETH": "ETH-USD", "SOL": "SOL-USD", "LINK": "LINK-USD"}
+    results = {}
+    for symbol, yf_ticker in TICKER_MAP.items():
+        try:
+            data = yf.download(yf_ticker, period="60d", interval="1d",
+                               progress=False, auto_adjust=True)
+            if data.empty:
+                results[symbol] = None
+                continue
+            close = data["Close"].squeeze().dropna().tail(30)
+            if len(close) < 20:
+                results[symbol] = None
+                continue
+            log_returns = np.log(close / close.shift(1)).dropna()
+            results[symbol] = round(float(log_returns.std() * np.sqrt(365) * 100), 1)
+        except Exception:
+            results[symbol] = None
+    return results
+
+
+@st.cache_data(ttl=300)
+def fetch_crypto_health(holdings_tickers: tuple, ath_data: str, vol_data: str) -> dict:
+    """
+    holdings_tickers: tuple of portfolio tickers.
+    ath_data / vol_data: JSON-serialised dicts (hashable for cache).
+    """
+    import json as _json
+    ath = _json.loads(ath_data)
+    vol = _json.loads(vol_data)
+    result = {}
+    for holding_ticker in holdings_tickers:
+        entry = HEALTH_MONITOR_MAP.get(holding_ticker.upper())
+        if not entry:
+            continue
+        d = {"display": entry["display"]}
+        d.update(_fetch_binance(entry["binance_symbol"]))
+        d["ath_change"] = ath.get(entry["coingecko_id"])
+        d["vol_30d"]    = vol.get(entry["display"])
+        result[holding_ticker] = d
+    return result
+
+
+def _health_badge(text, bg, fg):
+    return (f'<span style="background:{bg};color:{fg};padding:2px 6px;'
+            f'border-radius:3px;font-weight:600;white-space:nowrap;">{text}</span>')
+
+
+def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) -> str:
+    NA = '<span style="color:#bbbbbb;">—</span>'
+    headers = [
+        ("Asset",        ""),
+        ("Funding Rate", "Perp rate/8h"),
+        ("OI Change",    "24h OI delta"),
+        ("Long/Short",   "L/S account ratio"),
+        ("From ATH",     "vs All-Time High"),
+        ("30d Vol",      "Annualised vol"),
+        ("Signal",       "Overall"),
+    ]
+    CB   = "padding:9px 12px; border:1px solid #e0e0e0; min-width:110px; font-size:12px;"
+    th_r = f'style="{CB} text-align:right; background:#f5f5f5; color:#1a1a1a; font-weight:600; white-space:nowrap;"'
+    th_l = f'style="{CB} text-align:left;  background:#f5f5f5; color:#1a1a1a; font-weight:600;"'
+    sb_r = f'style="{CB} text-align:right; background:#fafafa; color:#888888; font-style:italic; font-size:10px;"'
+    sb_l = f'style="{CB} text-align:left;  background:#fafafa; color:#888888; font-style:italic; font-size:10px;"'
+
+    html = ('<div style="overflow-x:auto;margin-top:8px;background:#ffffff;padding:4px;">'
+            '<table style="border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;'
+            'font-size:12px;width:100%;background:#ffffff;">\n<thead>\n<tr>\n')
+    for i, (col, _) in enumerate(headers):
+        html += f'  <th {th_l if i == 0 else th_r}>{col}</th>\n'
+    html += '</tr>\n<tr>\n'
+    for i, (_, sub) in enumerate(headers):
+        html += f'  <td {sb_l if i == 0 else sb_r}>{sub}</td>\n'
+    html += '</tr>\n</thead>\n<tbody>\n'
+
+    for idx, (holding_ticker, d) in enumerate(coin_data.items()):
+        row_bg  = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
+        td_base = f"{CB} background:{row_bg}; color:#1a1a1a;"
+        td_r    = f'style="{td_base} text-align:right;"'
+        td_l    = f'style="{td_base} text-align:left; font-weight:600;"'
+
+        display = d.get("display", holding_ticker)
+        label   = display  # always show underlying crypto name (BTC, ETH, SOL, LINK)
+
+        fr      = d.get("funding_rate")
+        oi_chg  = d.get("oi_change")
+        ls      = d.get("ls_ratio")
+        ath     = d.get("ath_change")
+        vol     = d.get("vol_30d")
+
+        # Funding rate
+        if fr is not None:
+            if fr > 0.005:            ffg, fbg, tip = "#007a5e", "#d4f5ee", ""
+            elif fr > 0.001:          ffg, fbg, tip = "#8a6d00", "#fff8cc", ""
+            elif fr >= -0.001:        ffg, fbg, tip = "#8a6d00", "#fff8cc", ""
+            elif fr >= -0.005:        ffg, fbg, tip = "#1a5276", "#d6eaf8", ""
+            else:                     ffg, fbg, tip = "#1a5276", "#aed6f1", ""
+            fr_html = _health_badge(f"{fr:+.4f}%{tip}", fbg, ffg)
+        else:
+            fr_html = NA
+
+        # OI change
+        if oi_chg is not None:
+            if oi_chg > 3:    obg, ofg = "#d4f5ee", "#007a5e"
+            elif oi_chg > 0:  obg, ofg = "#e8f9f4", "#007a5e"
+            elif oi_chg > -3: obg, ofg = "#fff8cc", "#8a6d00"
+            else:             obg, ofg = "#ffe0d4", "#cc3300"
+            s = "+" if oi_chg > 0 else ""
+            oi_html = _health_badge(f"{s}{oi_chg:.2f}%", obg, ofg)
+        else:
+            oi_html = NA
+
+        # Long/Short ratio
+        if ls is not None:
+            if ls > 1.5:   lbg, lfg, ltip = "#ffe0d4", "#cc3300", " ⚠️ Longs crowded"
+            elif ls >= 1:  lbg, lfg, ltip = "#fff8cc", "#8a6d00", ""
+            else:          lbg, lfg, ltip = "#d4f5ee", "#007a5e", ""
+            ls_html = _health_badge(f"{ls:.2f}{ltip}", lbg, lfg)
+        else:
+            ls_html = NA
+
+        # From ATH
+        if ath is not None:
+            if ath > -30:   abg, afg = "#d4f5ee", "#007a5e"
+            elif ath > -60: abg, afg = "#fff8cc", "#8a6d00"
+            else:           abg, afg = "#ffe0d4", "#cc3300"
+            ath_html = _health_badge(f"{ath:.1f}%", abg, afg)
+        else:
+            ath_html = NA
+
+        # 30d volatility
+        if vol is not None:
+            if vol < 50:   vbg, vfg = "#d4f5ee", "#007a5e"
+            elif vol < 80: vbg, vfg = "#fff8cc", "#8a6d00"
+            else:          vbg, vfg = "#ffe0d4", "#cc3300"
+            vol_html = _health_badge(f"{vol:.0f}%", vbg, vfg)
+        else:
+            vol_html = NA
+
+        # Signal — green count across all metrics
+        checks = [
+            (fr,     lambda v: -0.001 <= v <= 0.005),
+            (oi_chg, lambda v: v > 0),
+            (ls,     lambda v: v <= 1.5),
+            (ath,    lambda v: v > -30),
+            (vol,    lambda v: v < 80),
+        ]
+        greens = sum(1 for val, fn in checks if val is not None and fn(val))
+        total  = sum(1 for val, _  in checks if val is not None)
+        if total > 0:
+            # Force WEAK if longs are critically overleveraged
+            if ls is not None and ls > 2.0:
+                sig = "🔴 WEAK"
+            else:
+                score = greens / total * 100
+                # Global market penalty (applied to score, not count)
+                if fng_val is not None and fng_val < 25:
+                    score -= 20
+                if btc_dom is not None and btc_dom > 55:
+                    score -= 10
+                sig = "🟢 STRONG" if score >= 65 else ("🟡 NEUTRAL" if score >= 40 else "🔴 WEAK")
+            sig_html = f'<span style="font-weight:600;">{sig}</span>'
+        else:
+            sig_html = NA
+
+        html += (f'<tr>'
+                 f'<td {td_l}>{label}</td>'
+                 f'<td {td_r}>{fr_html}</td>'
+                 f'<td {td_r}>{oi_html}</td>'
+                 f'<td {td_r}>{ls_html}</td>'
+                 f'<td {td_r}>{ath_html}</td>'
+                 f'<td {td_r}>{vol_html}</td>'
+                 f'<td {td_r}>{sig_html}</td>'
+                 f'</tr>\n')
+
+    html += ('</tbody>\n</table>\n</div>\n'
+             '<div style="margin-top:10px;font-size:11px;color:#888888;'
+             'font-family:\'IBM Plex Mono\',monospace;">'
+             'Legend: '
+             '<span style="background:#d4f5ee;color:#007a5e;padding:1px 5px;border-radius:2px;font-weight:600;">■ Bullish</span>&nbsp; '
+             '<span style="background:#fff8cc;color:#8a6d00;padding:1px 5px;border-radius:2px;font-weight:600;">■ Neutral</span>&nbsp; '
+             '<span style="background:#ffe0d4;color:#cc3300;padding:1px 5px;border-radius:2px;font-weight:600;">■ Bearish</span>&nbsp; '
+             '<span style="background:#e8f0ff;color:#2255cc;padding:1px 5px;border-radius:2px;font-weight:600;">■ Shorts dominant</span>'
+             '</div>')
+    return html
+
+
+# ─── Main App ─────────────────────────────────────────────────────────────────
+def main():
+    if st.session_state.get("portfolio_dirty"):
+        st.session_state["portfolio_dirty"] = False
+    if st.session_state.get("_force_reload"):
+        st.session_state["_force_reload"] = False
+        st.cache_data.clear()
+    portfolio = load_portfolio()
+
+    # ── Header ──
+    _btc_svg = '<svg width="36" height="36" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle;margin-right:10px;flex-shrink:0;"><circle cx="16" cy="16" r="16" fill="#f7931a"/><path d="M22.1 14.3c.3-2-1.2-3.1-3.3-3.8l.7-2.7-1.6-.4-.6 2.6-1.3-.3.6-2.6-1.6-.4-.7 2.7-1-.3v-.1l-2.2-.5-.4 1.7s1.2.3 1.2.3c.6.2.8.6.7 1l-.7 2.9v.1L11 17.9c-.1.3-.4.8-1.1.6 0 0-1.2-.3-1.2-.3l-.8 1.8 2.1.5 1.1.3-.7 2.7 1.6.4.7-2.7 1.3.3-.7 2.7 1.6.4.7-2.7c2.7.5 4.8.3 5.6-2.1.7-2-.1-3.1-1.4-3.8.9-.3 1.7-.9 1.9-2.2zm-3.4 4.7c-.5 2-3.8.9-4.9.7l.9-3.4c1.1.3 4.5.8 4 2.7zm.5-4.7c-.5 1.8-3.3.9-4.2.7l.8-3.1c.9.2 3.8.6 3.4 2.4z" fill="white"/></svg>'
+    st.markdown(f"""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Inter:wght@300;400;600&display=swap');
+@keyframes pulse {{
+    0%, 100% {{ opacity:1; box-shadow:0 0 6px #00d4aa; }}
+    50% {{ opacity:0.5; box-shadow:0 0 12px #00d4aa; }}
+}}
+</style>
+<div style="background:linear-gradient(135deg,#0a0a0a 0%,#1a1a1a 40%,#0f1923 100%);border:1px solid #333;border-radius:20px;padding:32px 40px;margin-bottom:24px;position:relative;overflow:hidden;">
+    <div style="position:absolute;top:-40px;left:-40px;width:200px;height:200px;background:radial-gradient(circle,rgba(247,147,26,0.15) 0%,transparent 70%);pointer-events:none;"></div>
+    <div style="position:absolute;bottom:-40px;right:-40px;width:200px;height:200px;background:radial-gradient(circle,rgba(74,158,255,0.1) 0%,transparent 70%);pointer-events:none;"></div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+        <div>
+            <div style="font-family:'Inter',sans-serif;font-weight:300;font-size:11px;color:#666;letter-spacing:4px;text-transform:uppercase;margin-bottom:10px;">Personal Investment Dashboard</div>
+            <div style="display:flex;align-items:center;">
+                {_btc_svg}
+                <span style="font-family:'Orbitron',sans-serif;font-weight:900;font-size:32px;color:#f7931a;letter-spacing:-0.5px;line-height:1.1;">Charlie Vo's Portfolio</span>
+            </div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;background:rgba(0,212,170,0.1);border:1px solid rgba(0,212,170,0.3);border-radius:20px;padding:6px 14px;">
+                <div style="width:8px;height:8px;border-radius:50%;background:#00d4aa;box-shadow:0 0 6px #00d4aa;animation:pulse 2s infinite;"></div>
+                <span style="font-family:'Inter',sans-serif;font-size:11px;color:#00d4aa;">LIVE</span>
+            </div>
+            <div style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:#555;">{datetime.now().strftime('%a %b %d, %Y · %H:%M')}</div>
+        </div>
+    </div>
+    <div style="margin-top:20px;padding-top:16px;border-top:1px solid #222;display:flex;gap:32px;">
+        <div style="font-family:'Inter',sans-serif;font-weight:400;font-size:11px;color:#555;"><span style="color:#4a9eff;font-weight:600;">EQ</span> <span style="color:#888;">Stocks &amp; ETFs</span> · yfinance</div>
+        <div style="font-family:'Inter',sans-serif;font-weight:400;font-size:11px;color:#555;"><span style="color:#f7931a;font-weight:600;">₿</span> <span style="color:#888;">Crypto</span> · CoinGecko</div>
+        <div style="font-family:'Inter',sans-serif;font-weight:400;font-size:11px;color:#555;"><span style="color:#ffd700;font-weight:600;">FX</span> <span style="color:#888;">FX</span> · Live USD/CAD</div>
+        <div style="font-family:'Inter',sans-serif;font-weight:400;font-size:11px;color:#555;"><span style="color:#ab47bc;font-weight:600;">AI</span> <span style="color:#888;">Signals</span> · Claude AI</div>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+    # ── Fetch prices ──
+    col_ref, col_btn = st.columns([6, 1])
+    with col_btn:
+        if st.button("↻ Refresh"):
+            st.cache_data.clear()
+            st.rerun()
+
+    tickers_to_fetch = [h["ticker"] for h in portfolio["holdings"] if h["type"] != "cash"]
+    with st.spinner("Fetching live prices..."):
+        prices = fetch_prices(tuple(tickers_to_fetch))
+
+    portfolio = sidebar_editor(portfolio, prices)
+
+    usdcad = prices.get("USDCAD", portfolio.get("usd_cad_rate", 1.38))
+    # Update stored rate
+    portfolio["usd_cad_rate"] = usdcad
+    save_portfolio(portfolio)
+
+    df, total_usd = build_holdings_df(portfolio["holdings"], prices, usdcad)
+    total_cad   = total_usd * usdcad
+    total_cost  = df["cost_usd"].sum()
+    total_gain  = total_usd - total_cost
+    total_gain_pct = (total_gain / total_cost * 100) if total_cost > 0 else 0
+    alert_count = df["alert"].sum()
+
+    # ── Top metrics ──
+    prices_7d = fetch_prices_7d(
+        tuple((h["ticker"], h["type"]) for h in portfolio["holdings"])
+    )
+    pnl_7d_usd, pnl_7d_pct, pnl_7d_coverage = calc_7d_pnl(df, prices_7d)
+
+    def _card(bg, border, accent, body_html):
+        # Collapse whitespace so markdown parser never sees 4-space-indented "code blocks"
+        inner = " ".join(body_html.split())
+        return (f'<div style="background:{bg};border:1px solid {border};border-radius:16px;'
+                f'padding:24px 28px;font-family:\'IBM Plex Mono\',monospace;'
+                f'min-height:140px;display:flex;flex-direction:column;'
+                f'justify-content:space-between;box-sizing:border-box;">'
+                f'<div style="height:4px;border-radius:4px 4px 0 0;background:{accent};'
+                f'margin:-24px -28px 16px -28px;"></div>'
+                f'{inner}</div>')
+
+    CARD_VAL  = "font-size:28px; font-weight:700; color:#ffffff; margin:4px 0 2px;"
+    CARD_SUB  = "font-size:13px; margin-top:2px;"
+    CARD_TTL  = "font-size:11px; text-transform:uppercase; letter-spacing:2px; margin-bottom:6px;"
+
+    m1, m2, m3, m4 = st.columns(4)
+
+    # Card 1 — Total Value (GOLD)
+    with m1:
+        st.markdown(_card(
+            bg     = "linear-gradient(135deg,#2e2a1a 0%,#3a3210 50%,#403800 100%)",
+            border = "#ffd700", accent = "#ffd700",
+            body_html = f'<div style="{CARD_TTL} color:#ffd700;">Total Value (USD)</div>'
+                        f'<div style="{CARD_VAL}">${total_usd:,.0f}</div>'
+                        f'<div style="{CARD_SUB} color:#ffe066;">CA${total_cad:,.0f}</div>'
+        ), unsafe_allow_html=True)
+
+    # Card 2 — Unrealized P&L (GREEN or RED)
+    with m2:
+        g_pos  = total_gain >= 0
+        g_bg   = ("linear-gradient(135deg,#1a2e1a 0%,#1e3a1e 50%,#0f4020 100%)" if g_pos
+                  else "linear-gradient(135deg,#2e1a1a 0%,#3a1e1e 50%,#401010 100%)")
+        g_acc  = "#00d4aa" if g_pos else "#ff6b35"
+        g_sign = "+" if g_pos else ""
+        g_arr  = "▲" if g_pos else "▼"
+        st.markdown(_card(
+            bg=g_bg, border=g_acc, accent=g_acc,
+            body_html = f'<div style="{CARD_TTL} color:{g_acc};">Unrealized P&amp;L</div>'
+                        f'<div style="{CARD_VAL}">{g_sign}${total_gain:,.0f}</div>'
+                        f'<div style="{CARD_SUB} color:{g_acc};font-size:18px;font-weight:600;">{g_arr} {g_sign}{total_gain_pct:.1f}%</div>'
+        ), unsafe_allow_html=True)
+
+    # Card 3 — 7-Day P&L (PURPLE always)
+    with m3:
+        p_pos   = pnl_7d_usd >= 0
+        p_sign  = "+" if p_pos else ""
+        p_arr   = "▲" if p_pos else "▼"
+        p_color = "#ce93d8" if p_pos else "#ff6b35"
+        st.markdown(_card(
+            bg     = "linear-gradient(135deg,#1e1a2e 0%,#251e3a 50%,#2d1f4a 100%)",
+            border = "#ab47bc", accent = "#ab47bc",
+            body_html = f'<div style="{CARD_TTL} color:#ab47bc;">7-Day P&amp;L</div>'
+                        f'<div style="{CARD_VAL}">{p_sign}${pnl_7d_usd:,.0f}</div>'
+                        f'<div style="{CARD_SUB} color:{p_color};font-size:18px;font-weight:600;">{p_arr} {p_sign}{pnl_7d_pct:.1f}%</div>'
+                        f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:10px;color:#555;margin-top:4px;">{pnl_7d_coverage}</div>'
+        ), unsafe_allow_html=True)
+
+    # Card 4 — USD/CAD Rate (BLUE)
+    with m4:
+        st.markdown(_card(
+            bg     = "linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%)",
+            border = "#4a9eff", accent = "#4a9eff",
+            body_html = f'<div style="{CARD_TTL} color:#4a9eff;">USD / CAD Rate</div>'
+                        f'<div style="{CARD_VAL}">{usdcad:.4f}</div>'
+                        f'<div style="{CARD_SUB} color:#a0c4ff;">$1 USD = CA${usdcad:.4f}</div>'
+        ), unsafe_allow_html=True)
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    # ── Holdings Table ──
+    st.markdown('<div class="section-title">Holdings</div>', unsafe_allow_html=True)
+
+    # Build display table
+    display_rows = []
+    for _, row in df.iterrows():
+        gain_sign = "+" if row["gain_usd"] >= 0 else ""
+        display_rows.append({
+            "Asset":        row["ticker"],
+            "Qty":          f"{row['qty']:.2f}",
+            "Price (USD)":  f"${row['price_usd']:,.2f}",
+            "AVG Price (USD)":    f"${row['acb_usd']:,.2f}",
+            "Value (USD)":  f"${row['value_usd']:,.2f}",
+            "Value (CAD)":  f"CA${row['value_cad']:,.2f}",
+            "P&L (USD)":    f"{gain_sign}${row['gain_usd']:,.2f}  ({gain_sign}{row['gain_pct']:.1f}%)",
+            "Actual %":     f"{row['alloc_pct']:.1f}%",
+            "Fixed %":      f"{row['fixed_pct']:.1f}%",
+            "Drift":        f"{'+' if row['drift_pct']>=0 else ''}{row['drift_pct']:.1f}%",
+            "Target % 1":   f"{row['target_pct']:.1f}%",
+            "Target % 2":   f"{row.get('target_pct_2', 0):.1f}%",
+            "Target % 3":   f"{row.get('target_pct_3', 0):.1f}%",
+        })
+
+    display_df = pd.DataFrame(display_rows)
+
+    # Generate HTML table with cell-level styling
+    html_table = generate_holdings_table(display_df, df)
+    num_rows = len(df)
+    row_height = 55
+    header_height = 60
+    table_height = header_height + (num_rows * row_height) + 10
+    components.html(html_table, height=table_height, scrolling=False)
+
+    st.markdown(f'<div class="update-time">Last updated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} · Auto-refresh every 60s</div>',
+                unsafe_allow_html=True)
+
+    # ── Trade Journal ──
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown('<div class="section-title">📒 Trade Journal</div>', unsafe_allow_html=True)
+
+    trades = portfolio.get("trades", [])
+
+    if not trades:
+        st.markdown("""
+<div style="text-align:center; padding:48px; color:#888;
+            font-family:'IBM Plex Mono',monospace; font-size:13px;
+            border: 1px dashed #333; border-radius:12px; margin:16px 0;">
+    📒 No trades logged yet.<br>
+    <span style="font-size:11px; color:#555;">
+        Use the sidebar BUY/SELL buttons to record your first trade.
+    </span>
+</div>
+""", unsafe_allow_html=True)
+    else:
+        # ── Filters ──
+        unique_tickers = sorted(set(t["ticker"] for t in trades))
+        fc1, fc2, fc3 = st.columns(3)
+        with fc1:
+            filter_ticker = st.selectbox("Asset", ["All"] + unique_tickers, key="tj_f_ticker")
+        with fc2:
+            filter_action = st.selectbox("Action", ["All", "BUY", "SELL"], key="tj_f_action")
+        with fc3:
+            filter_n = st.selectbox("Show last", [10, 25, 50, "All"], key="tj_f_n")
+
+        filtered = sorted(trades, key=lambda x: x["date"], reverse=True)
+        if filter_ticker != "All":
+            filtered = [t for t in filtered if t["ticker"] == filter_ticker]
+        if filter_action != "All":
+            filtered = [t for t in filtered if t["action"] == filter_action]
+        if filter_n != "All":
+            filtered = filtered[:filter_n]
+
+        # ── Table HTML ──
+        EMOTION_MAP = {
+            "neutral":   "😐 neutral",
+            "confident": "💪 confident",
+            "fomo":      "🚀 fomo",
+            "fearful":   "😨 fearful",
+            "greedy":    "🤑 greedy",
+        }
+        STRATEGY_COLOR = {
+            "dca":         "#4a9eff",
+            "rebalance":   "#f7931a",
+            "momentum":    "#ab47bc",
+            "fundamental": "#00d4aa",
+            "other":       "#888888",
+        }
+        COLGROUP = (
+            '<colgroup>'
+            '<col style="width:120px">'   # Date
+            '<col style="width:100px">'   # Ticker
+            '<col style="width:90px">'    # Action
+            '<col style="width:100px">'   # Qty
+            '<col style="width:130px">'   # Price (USD)
+            '<col style="width:130px">'   # Total (USD)
+            '<col style="width:150px">'   # Emotion
+            '<col style="width:120px">'   # Strategy
+            '</colgroup>'
+        )
+        TH = ("padding:8px 10px; border:1px solid #e0e0e0; font-size:11px; "
+              "font-family:'IBM Plex Mono',monospace; background:#f5f5f5; "
+              "color:#1a1a1a; font-weight:600; white-space:nowrap;")
+
+        header_html = (
+            '<div style="overflow-x:auto; margin:0; padding:0;">'
+            '<table style="width:100%; border-collapse:collapse; font-family:\'IBM Plex Mono\',monospace; font-size:12px; table-layout:fixed;">'
+            + COLGROUP +
+            '<thead><tr>'
+            f'<th style="{TH} text-align:left;">Date</th>'
+            f'<th style="{TH} text-align:left;">Ticker</th>'
+            f'<th style="{TH} text-align:left;">Action</th>'
+            f'<th style="{TH} text-align:right;">Qty</th>'
+            f'<th style="{TH} text-align:right;">Price (USD)</th>'
+            f'<th style="{TH} text-align:right;">Total (USD)</th>'
+            f'<th style="{TH} text-align:left;">Emotion</th>'
+            f'<th style="{TH} text-align:left;">Strategy</th>'
+            '</tr></thead></table></div>'
+        )
+
+        def _row_html(t, idx):
+            row_bg = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
+            TD = (f"padding:8px 10px; border:1px solid #e0e0e0; font-size:12px; "
+                  f"font-family:'IBM Plex Mono',monospace; background:{row_bg}; color:#1a1a1a;")
+
+            if t["action"] == "BUY":
+                action_html = '<span style="background:#d4f5ee;color:#007a5e;padding:2px 8px;border-radius:4px;font-weight:600;">BUY</span>'
+            else:
+                action_html = '<span style="background:#ffe0d4;color:#cc3300;padding:2px 8px;border-radius:4px;font-weight:600;">SELL</span>'
+
+            emotion_txt = EMOTION_MAP.get(t.get("emotion", "neutral"), t.get("emotion", ""))
+            strat = t.get("strategy", "other")
+            strat_color = STRATEGY_COLOR.get(strat, "#888888")
+            strat_html = f'<span style="color:{strat_color};">{strat}</span>'
+
+            return (
+                '<div style="overflow-x:auto; margin:0; margin-top:-1px; margin-bottom:0; padding:0;">'
+                '<table style="width:100%; border-collapse:collapse; font-family:\'IBM Plex Mono\',monospace; font-size:12px; table-layout:fixed; margin:0; padding:0;">'
+                + COLGROUP +
+                f'<tbody><tr>'
+                f'<td style="{TD} text-align:left;">{t["date"]}</td>'
+                f'<td style="{TD} text-align:left; font-weight:700;">{t["ticker"]}</td>'
+                f'<td style="{TD} text-align:left;">{action_html}</td>'
+                f'<td style="{TD} text-align:right;">{t["qty"]:.4f}</td>'
+                f'<td style="{TD} text-align:right;">${t["price_usd"]:,.4f}</td>'
+                f'<td style="{TD} text-align:right;">${t["total_usd"]:,.2f}</td>'
+                f'<td style="{TD} text-align:left;">{emotion_txt}</td>'
+                f'<td style="{TD} text-align:left;">{strat_html}</td>'
+                f'</tr></tbody></table></div>'
+            )
+
+        c_head, c_spacer = st.columns([18, 1])
+        with c_head:
+            st.markdown(header_html, unsafe_allow_html=True)
+        with c_spacer:
+            st.markdown("")
+
+        for idx, t in enumerate(filtered):
+            c_row, c_del = st.columns([18, 1])
+            with c_row:
+                st.markdown(_row_html(t, idx), unsafe_allow_html=True)
+            with c_del:
+                if st.button("🗑", key=f"del_{t['id'][:8]}", help="Delete this trade"):
+                    portfolio["trades"] = [x for x in portfolio["trades"] if x["id"] != t["id"]]
+                    save_portfolio(portfolio)
+                    st.rerun()
+
+        # ── Insights ──
+        sell_trades_full = [t for t in trades if t["action"] == "SELL" and t["realized_pnl"] is not None]
+        if len(sell_trades_full) >= 3:
+            st.markdown("<br>", unsafe_allow_html=True)
+            from collections import Counter, defaultdict
+
+            ticker_counts = Counter(t["ticker"] for t in trades)
+            top_ticker, top_count = ticker_counts.most_common(1)[0]
+            st.info(f"📊 Most active: {top_ticker} ({top_count} trades)")
+
+            emotion_pnl = defaultdict(list)
+            for t in sell_trades_full:
+                emotion_pnl[t["emotion"]].append(t["realized_pnl"])
+            emotion_avg = {e: sum(v)/len(v) for e, v in emotion_pnl.items()}
+            best_emotion = max(emotion_avg, key=emotion_avg.get)
+            st.success(f"💪 Best mindset: '{best_emotion}' trades avg +${emotion_avg[best_emotion]:,.0f} P&L")
+
+            strategy_pnl = defaultdict(list)
+            for t in sell_trades_full:
+                strategy_pnl[t["strategy"]].append(t["realized_pnl"])
+            strategy_avg = {s: sum(v)/len(v) for s, v in strategy_pnl.items()}
+            if len(strategy_avg) >= 2:
+                best_strat  = max(strategy_avg, key=strategy_avg.get)
+                worst_strat = min(strategy_avg, key=strategy_avg.get)
+                st.info(f"🏆 Best strategy: {best_strat} · ⚠️ Review: {worst_strat}")
+
+    # ── Charts ──
+    st.markdown('<div class="section-title">Allocation Analysis</div>', unsafe_allow_html=True)
+    ch1, ch2 = st.columns(2)
+    with ch1:
+        st.plotly_chart(pie_chart(df), use_container_width=True)
+    with ch2:
+        st.plotly_chart(bar_chart(df), use_container_width=True)
+
+    # ── PnL History ──
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown('<div class="section-title">PnL History (30 Days)</div>',
+                unsafe_allow_html=True)
+
+    import json
+    holdings_json = json.dumps(portfolio["holdings"])
+
+    with st.spinner("Loading price history..."):
+        dates, portfolio_values = fetch_historical_pnl(holdings_json, usdcad)
+        start_date = dates[0] if dates is not None else None
+        btc_data, sp500_data, gold_data = fetch_benchmark(start_date) if start_date else (None, None, None)
+
+    col_chart1, col_chart2 = st.columns(2)
+
+    with col_chart1:
+        fig1 = pnl_line_chart(dates, portfolio_values, total_cost)
+        if fig1:
+            st.plotly_chart(fig1, use_container_width=True)
+
+    with col_chart2:
+        fig2 = pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data)
+        if fig2:
+            st.plotly_chart(fig2, use_container_width=True)
+
+    # ── Auto-refresh ──
+    st.markdown("<br>", unsafe_allow_html=True)
+    auto = st.checkbox("⏱ Auto-refresh every 60 seconds", value=False)
+    if auto:
+        time.sleep(60)
+        st.cache_data.clear()
+        st.rerun()
+
+    # ── Stock Fundamentals ──
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown('<div class="section-title">📊 Stock Health Monitor</div>', unsafe_allow_html=True)
+    holding_tickers = {h["ticker"].upper() for h in portfolio["holdings"]}
+    stock_tickers   = tuple(
+        h["ticker"] for h in portfolio["holdings"]
+        if h.get("type") == "stock"
+    )
+    # Merge user stock holdings + Mag 8 (deduplicated, holdings first)
+    all_fund_tickers = tuple(
+        t for t in list(stock_tickers) + [t for t in MAG8_TICKERS if t not in stock_tickers]
+    )
+    if all_fund_tickers:
+        with st.spinner("Loading fundamentals..."):
+            cache_bust = datetime.now().strftime("%Y-%m-%d-%H-%M")
+            fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
+        mag8_extra = [t for t in MAG8_TICKERS if t not in set(stock_tickers)]
+        num_rows = len(stock_tickers) + len(mag8_extra) + 3
+        header_height = 40
+        row_height = 42
+        table_height = header_height + (num_rows * row_height) + 20
+        components.html(
+            generate_fundamentals_table(fund_data, holding_tickers, MAG8_TICKERS),
+            height=table_height,
+            scrolling=False,
+        )
+    else:
+        st.caption("No stock holdings found.")
+
+    # ── Crypto Health Monitor ──
+    # Show for any holding that maps to HEALTH_MONITOR_MAP (IBIT→BTC, ETHA→ETH, SOL, LINK)
+    monitor_tickers = tuple(
+        h["ticker"] for h in portfolio["holdings"]
+        if h["ticker"].upper() in HEALTH_MONITOR_MAP
+    )
+    if monitor_tickers:
+        st.markdown('<div class="section-title">⛓️ Crypto Health Monitor</div>',
+                    unsafe_allow_html=True)
+
+        with st.spinner("Loading crypto market data..."):
+            import json as _json
+            global_data = fetch_crypto_global()
+            ath_data    = fetch_all_ath()
+            vol_data    = fetch_all_30d_vols()
+            coin_data   = fetch_crypto_health(
+                monitor_tickers,
+                _json.dumps(ath_data, sort_keys=True),
+                _json.dumps(vol_data, sort_keys=True),
+            )
+
+        # --- Global Banner ---
+        fng_val  = global_data.get("fng_value")
+        btc_dom  = global_data.get("btc_dom")
+        t_mcap   = global_data.get("total_mcap")
+        mcap_chg = global_data.get("mcap_change")
+
+        # Fear & Greed color
+        if fng_val is not None:
+            if fng_val <= 25:   fng_color, fng_label = "#00d4aa", f"{fng_val} — Extreme Fear 😨"
+            elif fng_val <= 45: fng_color, fng_label = "#4a9eff", f"{fng_val} — Fear 😟"
+            elif fng_val <= 55: fng_color, fng_label = "#ffd700", f"{fng_val} — Neutral 😐"
+            elif fng_val <= 75: fng_color, fng_label = "#ff9500", f"{fng_val} — Greed 😏"
+            else:               fng_color, fng_label = "#ff6b35", f"{fng_val} — Extreme Greed 🤑"
+        else:
+            fng_color, fng_label = "#888888", "N/A"
+
+        # BTC dominance color
+        if btc_dom is not None:
+            if btc_dom < 40:   dom_color, dom_label = "#00d4aa", f"{btc_dom:.1f}% — Alt Season 🚀"
+            elif btc_dom < 55: dom_color, dom_label = "#ffd700", f"{btc_dom:.1f}% — Balanced ⚖️"
+            else:              dom_color, dom_label = "#ff9500", f"{btc_dom:.1f}% — BTC Dominates 👑"
+        else:
+            dom_color, dom_label = "#888888", "N/A"
+
+        # Market cap
+        mcap_str = f"${t_mcap/1e12:.2f}T" if t_mcap else "N/A"
+        if mcap_chg is not None:
+            chg_color = "#00d4aa" if mcap_chg >= 0 else "#ff6b35"
+            chg_str   = f"{'+' if mcap_chg >= 0 else ''}{mcap_chg:.2f}% (24h)"
+        else:
+            chg_color, chg_str = "#888888", ""
+
+        st.markdown("""
+<style>
+[data-testid="stHorizontalBlock"] > div {
+    display: flex;
+    flex-direction: column;
+}
+[data-testid="stHorizontalBlock"] > div > div {
+    flex: 1;
+    height: 100%;
+}
+</style>
+""", unsafe_allow_html=True)
+
+        def _crypto_card(color, title, value, value_color, sub, sub_color="#555555", value_size="22px"):
+            return (
+                f'<div style="background:linear-gradient(135deg,#0f0f0f 0%,#1a1a1a 100%);'
+                f'border:1px solid {color};border-radius:16px;padding:0;overflow:hidden;'
+                f'height:100%;box-sizing:border-box;">'
+                f'<div style="height:4px;background:{color};"></div>'
+                f'<div style="padding:20px 24px;">'
+                f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:11px;color:{color};'
+                f'text-transform:uppercase;letter-spacing:1.5px;margin-bottom:12px;">{title}</div>'
+                f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:{value_size};'
+                f'font-weight:700;color:{value_color};">{value}</div>'
+                f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:10px;'
+                f'color:{sub_color};margin-top:8px;">{sub}</div>'
+                f'</div></div>'
+            )
+
+        b1, b2, b3 = st.columns(3)
+        with b1:
+            st.markdown(_crypto_card(
+                color=fng_color,
+                title="Fear &amp; Greed Index",
+                value=fng_label,
+                value_color=fng_color,
+                sub="Updated every 5 min",
+            ), unsafe_allow_html=True)
+        with b2:
+            st.markdown(_crypto_card(
+                color=dom_color,
+                title="BTC Dominance",
+                value=dom_label,
+                value_color=dom_color,
+                sub="Alt season &lt;40% · BTC dominates &gt;55%",
+            ), unsafe_allow_html=True)
+        with b3:
+            st.markdown(_crypto_card(
+                color=chg_color,
+                title="Total Crypto Market Cap",
+                value=mcap_str,
+                value_color="#ffffff",
+                sub=chg_str,
+                sub_color=chg_color,
+                value_size="28px",
+            ), unsafe_allow_html=True)
+
+        st.markdown("<br>", unsafe_allow_html=True)
+
+        # --- Per-Coin Health Table ---
+        if coin_data:
+            n_rows = len(coin_data)
+            table_height = max(180, 60 + n_rows * 50)
+            components.html(generate_crypto_health_table(coin_data, fng_val, btc_dom),
+                            height=table_height, scrolling=True)
+            st.caption(
+                f"📡 Source: Binance Futures API + yfinance · "
+                f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
+                f"Vol & ATH refresh every 60 min"
+            )
+
+        # --- Insight callouts ---
+        if fng_val is not None and fng_val > 75:
+            st.warning("🤑 Extreme Greed detected — consider taking profits")
+        if fng_val is not None and fng_val < 25:
+            st.info("😨 Extreme Fear — historically a good buying opportunity")
+        if btc_dom is not None and btc_dom > 55:
+            st.info("👑 BTC dominance high — altcoins may underperform")
+        for holding_ticker, d in coin_data.items():
+            fr      = d.get("funding_rate")
+            display = d.get("display", holding_ticker)
+            if fr is not None and fr > 0.005:
+                st.warning(f"⚠️ {display} funding rate elevated ({fr:+.4f}%) — long squeeze risk")
+
+
+if __name__ == "__main__":
+    main()
