@@ -1751,43 +1751,47 @@ def fetch_crypto_global() -> dict:
 
 @st.cache_data(ttl=300)
 def _fetch_binance(symbol: str) -> dict:
-    """Fetch funding rate, OI, OI history, and L/S ratio from Binance public APIs."""
+    """Fetch funding rate, OI, OI history, and L/S ratio from Bybit public APIs."""
     d = {}
     try:
-        r = requests.get(f"https://fapi.binance.com/fapi/v1/premiumIndex?symbol={symbol}",
-                         timeout=5).json()
-        fr = r.get("lastFundingRate")
+        r = requests.get(
+            f"https://api.bybit.com/v5/market/tickers?category=linear&symbol={symbol}",
+            timeout=5,
+        ).json()
+        item = r.get("result", {}).get("list", [{}])[0]
+        fr = item.get("fundingRate")
         if fr is not None:
             d["funding_rate"] = float(fr) * 100
     except Exception:
         pass
     try:
-        r = requests.get(f"https://fapi.binance.com/fapi/v1/openInterest?symbol={symbol}",
-                         timeout=5).json()
-        d["oi"] = float(r["openInterest"])
-    except Exception:
-        pass
-    try:
         r = requests.get(
-            f"https://fapi.binance.com/futures/data/openInterestHist"
-            f"?symbol={symbol}&period=1d&limit=2",
+            f"https://api.bybit.com/v5/market/open-interest"
+            f"?category=linear&symbol={symbol}&intervalTime=1d&limit=2",
             timeout=5,
         ).json()
-        if len(r) >= 2:
-            oi_now  = float(r[-1]["sumOpenInterest"])
-            oi_prev = float(r[-2]["sumOpenInterest"])
+        items = r.get("result", {}).get("list", [])
+        if items:
+            d["oi"] = float(items[0]["openInterest"])
+        if len(items) >= 2:
+            oi_now  = float(items[0]["openInterest"])
+            oi_prev = float(items[1]["openInterest"])
             if oi_prev > 0:
                 d["oi_change"] = (oi_now - oi_prev) / oi_prev * 100
     except Exception:
         pass
     try:
         r = requests.get(
-            f"https://fapi.binance.com/futures/data/globalLongShortAccountRatio"
-            f"?symbol={symbol}&period=1h&limit=1",
+            f"https://api.bybit.com/v5/market/account-ratio"
+            f"?category=linear&symbol={symbol}&period=1h&limit=1",
             timeout=5,
         ).json()
-        if r:
-            d["ls_ratio"] = float(r[0]["longShortRatio"])
+        items = r.get("result", {}).get("list", [])
+        if items:
+            buy_ratio = float(items[0]["buyRatio"])
+            sell_ratio = float(items[0]["sellRatio"])
+            if sell_ratio > 0:
+                d["ls_ratio"] = buy_ratio / sell_ratio
     except Exception:
         pass
     return d
