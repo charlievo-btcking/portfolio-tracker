@@ -1952,36 +1952,35 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
     except Exception:
         pass
 
-    # --- Long/Short Ratio: CoinGlass public API ---
+    # --- Long/Short Ratio: Bybit public API ---
     if "ls_ratio" not in d:
         try:
-            headers = {"accept": "application/json"}
-            url = f"https://open-api.coinglass.com/public/v2/indicator/long_short?symbol={coin}&interval=1h&limit=1"
-            r = requests.get(url, headers=headers, timeout=8)
+            url = (f"https://api.bybit.com/v5/market/account-ratio"
+                   f"?category=linear&symbol={coin}USDT&period=1h&limit=1")
+            r = requests.get(url, timeout=10)
             if r.status_code == 200:
-                data = r.json()
-                if data.get("code") == "0" and data.get("data"):
-                    item = data["data"][0]
-                    long_pct  = float(item.get("longRatio", 0))
-                    short_pct = float(item.get("shortRatio", 0))
-                    if short_pct > 0:
-                        d["ls_ratio"] = long_pct / short_pct
+                items = r.json().get("result", {}).get("list", [])
+                if items:
+                    buy_ratio  = float(items[0].get("buyRatio", 0))
+                    sell_ratio = float(items[0].get("sellRatio", 0))
+                    if sell_ratio > 0:
+                        d["ls_ratio"] = round(buy_ratio / sell_ratio, 3)
         except Exception:
             pass
 
-    # --- Long/Short Ratio fallback: Bitget ---
+    # --- Long/Short Ratio fallback: Bybit taker buy/sell volume ratio ---
     if "ls_ratio" not in d:
         try:
-            url = (f"https://api.bitget.com/api/v2/mix/market/account-long-short-ratio"
-                   f"?symbol={coin}USDT&productType=usdt-futures&period=1H&limit=1")
-            r = requests.get(url, timeout=8)
-            data = r.json()
-            if data.get("code") == "00000" and data.get("data"):
-                item = data["data"][0]
-                long_r  = float(item.get("longRatio", 0))
-                short_r = float(item.get("shortRatio", 0))
-                if short_r > 0:
-                    d["ls_ratio"] = long_r / short_r
+            url = (f"https://api.bybit.com/v5/market/tickers"
+                   f"?category=linear&symbol={coin}USDT")
+            r = requests.get(url, timeout=10)
+            if r.status_code == 200:
+                items = r.json().get("result", {}).get("list", [])
+                if items:
+                    bid_sz = float(items[0].get("bid1Size", 0))
+                    ask_sz = float(items[0].get("ask1Size", 0))
+                    if ask_sz > 0 and bid_sz > 0:
+                        d["ls_ratio"] = round(bid_sz / ask_sz, 3)
         except Exception:
             pass
 
