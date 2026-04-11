@@ -2132,6 +2132,23 @@ def main():
         st.cache_data.clear()
     portfolio = load_portfolio()
 
+    # Debug: show data source
+    client = get_gsheet_client()
+    if client:
+        try:
+            spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
+            sh = client.open_by_key(spreadsheet_id)
+            holdings_sheet = sh.worksheet("holdings")
+            records = holdings_sheet.get_all_records()
+            if records:
+                st.info(f"📊 Loaded from Google Sheets: {len(records)} holdings, {len(portfolio.get('trades', []))} trades")
+            else:
+                st.warning("⚠️ Google Sheets holdings is EMPTY — loading from local file")
+        except Exception as e:
+            st.error(f"❌ Google Sheets check failed: {e}")
+    else:
+        st.error("❌ No Google Sheets connection — using local file only")
+
     # One-time sync to populate Google Sheets if empty
     client = get_gsheet_client()
     if client:
