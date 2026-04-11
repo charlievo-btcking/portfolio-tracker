@@ -903,10 +903,18 @@ def pnl_line_chart(dates, portfolio_values, total_cost):
     # Line cost basis
     fig.add_trace(go.Scatter(
         x=date_list, y=cost_line,
-        name=f"Cost Basis (${total_cost:,.0f})",
+        name="Cost Basis",
         line=dict(color="#555555", width=1.5, dash='dash'),
         hovertemplate='Cost: $%{y:,.0f}<extra></extra>',
     ))
+
+    fig.add_annotation(
+        x=date_list[-1], y=total_cost,
+        text=f"Cost: ${total_cost:,.0f}",
+        showarrow=False,
+        font=dict(color="#888888", size=10, family="IBM Plex Mono"),
+        xanchor="right",
+    )
 
     fig.update_layout(
         title=dict(text="Portfolio Value vs Cost Basis",
@@ -914,14 +922,19 @@ def pnl_line_chart(dates, portfolio_values, total_cost):
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(family="IBM Plex Mono", color="#7eb8d4", size=11),
-        margin=dict(t=50, b=40, l=70, r=20),
-        height=320,
+        margin=dict(t=50, b=60, l=70, r=20),
+        height=360,
         hovermode='x unified',
         xaxis=dict(gridcolor="#1e3a5f", color="#4a7a9b", showgrid=False),
         yaxis=dict(gridcolor="#222222", color="#4a7a9b",
                    tickprefix="$", tickformat=",.0f"),
-        legend=dict(font=dict(size=11), bgcolor="rgba(0,0,0,0)",
-                    orientation="h", y=-0.15),
+        legend=dict(
+            font=dict(size=11, color="#cccccc"),
+            bgcolor="rgba(0,0,0,0)",
+            orientation="h",
+            y=-0.2,
+            x=0,
+        ),
     )
     return fig
 
@@ -1008,13 +1021,19 @@ def pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data):
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(family="IBM Plex Mono", color="#7eb8d4", size=11),
-        margin=dict(t=50, b=40, l=60, r=20),
-        height=320,
+        margin=dict(t=50, b=60, l=60, r=20),
+        height=360,
         hovermode='x unified',
         xaxis=dict(gridcolor="#1e3a5f", color="#4a7a9b", showgrid=False),
         yaxis=dict(gridcolor="#222222", color="#4a7a9b", ticksuffix="%"),
-        legend=dict(font=dict(size=11), bgcolor="rgba(0,0,0,0)",
-                    orientation="h", y=-0.15),
+        legend=dict(
+            font=dict(size=11, color="#cccccc"),
+            bgcolor="rgba(0,0,0,0)",
+            orientation="h",
+            y=-0.2,
+            x=0,
+            traceorder="normal",
+        ),
     )
     return fig
 
