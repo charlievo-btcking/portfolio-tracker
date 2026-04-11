@@ -1630,10 +1630,32 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
     for ticker in tickers:
         try:
             yf_obj = yf.Ticker(ticker)
-            info   = yf_obj.info
-            current_price = info.get("currentPrice") or info.get("regularMarketPrice") or 0
+
+            # Try fast_info first (more reliable, less rate-limited)
+            try:
+                fi = yf_obj.fast_info
+                current_price = float(fi.last_price or 0)
+            except Exception:
+                current_price = 0
+
+            # Get .info with error capture
+            try:
+                info = yf_obj.info
+            except Exception as e:
+                result[ticker] = {"_error": str(e)[:100]}
+                continue
+
+            if not info or len(info) < 5:
+                result[ticker] = {"_error": "empty info dict"}
+                continue
+
+            current_price = (info.get("currentPrice")
+                             or info.get("regularMarketPrice")
+                             or current_price
+                             or 0)
             target_price  = info.get("targetMeanPrice") or 0
-            upside = ((target_price - current_price) / current_price * 100) if current_price > 0 and target_price > 0 else None
+            upside = ((target_price - current_price) / current_price * 100
+                      ) if current_price > 0 and target_price > 0 else None
 
             trailing_pe = info.get("trailingPE")
             industry_pe = (info.get("industryPe") or info.get("industryTrailingPE")
@@ -1650,19 +1672,13 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
             except Exception:
                 pass
 
-            # PEG — always prefer yfinance direct field, explicit None check
-            peg = info.get("pegRatio")
-            if peg is None:
-                peg = info.get("trailingPegRatio")
+            # PEG
+            peg = info.get("pegRatio") or info.get("trailingPegRatio")
             if peg is None and trailing_pe is not None and trailing_pe > 0:
-                eg = info.get("earningsGrowth")
-                if eg is None:
-                    eg = info.get("earningsQuarterlyGrowth")
-                if eg is not None and eg > 0:
-                    growth_pct = eg * 100
-                    if growth_pct > 0:
-                        calc = round(trailing_pe / growth_pct, 2)
-                        peg = calc if 0.1 <= calc <= 10 else None
+                eg = info.get("earningsGrowth") or info.get("earningsQuarterlyGrowth")
+                if eg and eg > 0:
+                    calc = round(trailing_pe / (eg * 100), 2)
+                    peg = calc if 0.1 <= calc <= 10 else None
 
             result[ticker] = {
                 "pe":          trailing_pe,
@@ -1670,15 +1686,15 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
                 "industry_pe": industry_pe,
                 "peg":         peg,
                 "eps":         info.get("trailingEps"),
-                "rev_growth":  info.get("revenueGrowth"),  # decimal YoY
-                "rev_qoq":     qoq,                        # percent QoQ
+                "rev_growth":  info.get("revenueGrowth"),
+                "rev_qoq":     qoq,
                 "margin":      info.get("profitMargins"),
                 "de_ratio":    info.get("debtToEquity"),
                 "roe":         info.get("returnOnEquity"),
                 "upside":      upside,
             }
-        except Exception:
-            result[ticker] = {}
+        except Exception as e:
+            result[ticker] = {"_error": str(e)[:100]}
     return result
 
 
@@ -2754,9 +2770,15 @@ def main():
         t for t in list(stock_tickers) + [t for t in MAG8_TICKERS if t not in stock_tickers]
     )
     if all_fund_tickers:
+        if st.button("🔄 Refresh Fundamentals"):
+            st.cache_data.clear()
+            st.rerun()
         with st.spinner("Loading fundamentals..."):
             cache_bust = datetime.now().strftime("%Y-%m-%d-%H-%M")
             fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
+        with st.expander("🔧 Debug: Stock fundamentals raw", expanded=True):
+            for ticker, d in fund_data.items():
+                st.write(f"**{ticker}**: {d}")
         mag8_extra = [t for t in MAG8_TICKERS if t not in set(stock_tickers)]
         num_rows = len(stock_tickers) + len(mag8_extra) + 3
         header_height = 40
