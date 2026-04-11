@@ -356,20 +356,121 @@ def _load_and_fix_local() -> dict:
     return DEFAULT_PORTFOLIO.copy()
 
 
-def load_portfolio():
-    # Check if secrets are available (only on Streamlit Cloud)
+def load_from_gsheet() -> dict | None:
+    """
+    Load portfolio data FROM Google Sheets.
+    Returns dict with holdings + trades + usd_cad_rate, or None if failed.
+    """
+    client = get_gsheet_client()
+    if client is None:
+        return None
+
+    try:
+        spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
+        sh = client.open_by_key(spreadsheet_id)
+    except Exception:
+        return None
+
+    data = {"holdings": [], "trades": [], "usd_cad_rate": 1.38}
+
+    # --- Load holdings ---
+    try:
+        records = sh.worksheet("holdings").get_all_records()
+        if not records:
+            return None  # Sheet is empty — first time setup needed
+        for r in records:
+            if not r.get("ticker"):
+                continue
+            holding = {
+                "name":         str(r.get("name", r.get("ticker", ""))),
+                "ticker":       str(r.get("ticker", "")),
+                "type":         str(r.get("type", "crypto")),
+                "qty":          float(r.get("qty", 0)),
+                "acb_usd":      float(r.get("acb_usd", 0)),
+                "target_pct":   float(r.get("target_pct", 0)),
+                "target_pct_2": float(r.get("target_pct_2", 0)),
+                "target_pct_3": float(r.get("target_pct_3", 0)),
+                "fixed_pct":    float(r.get("fixed_pct", 0)),
+            }
+            cg_id = str(r.get("coingecko_id", "")).strip()
+            if cg_id:
+                holding["coingecko_id"] = cg_id
+                COINGECKO_MAP[holding["ticker"].upper()] = cg_id
+            data["holdings"].append(holding)
+    except Exception as e:
+        st.warning(f"Failed to load holdings from Sheets: {e}")
+        return None
+
+    # --- Load trades ---
+    try:
+        trade_records = sh.worksheet("trades").get_all_records()
+        for r in trade_records:
+            if not r.get("id"):
+                continue
+            trade = {
+                "id":           str(r.get("id", "")),
+                "date":         str(r.get("date", "")),
+                "ticker":       str(r.get("ticker", "")),
+                "action":       str(r.get("action", "")),
+                "qty":          float(r.get("qty", 0)),
+                "price_usd":    float(r.get("price_usd", 0)),
+                "total_usd":    float(r.get("total_usd", 0)),
+                "fees_usd":     float(r.get("fees_usd", 0)),
+                "notes":        str(r.get("notes", "")),
+                "emotion":      str(r.get("emotion", "neutral")),
+                "strategy":     str(r.get("strategy", "dca")),
+                "realized_pnl": float(r["realized_pnl"]) if r.get("realized_pnl") not in ("", None) else None,
+            }
+            data["trades"].append(trade)
+    except Exception:
+        data["trades"] = []  # trades sheet might not exist yet
+
+    # --- Load meta ---
+    try:
+        meta_records = sh.worksheet("meta").get_all_records()
+        if meta_records:
+            data["usd_cad_rate"] = float(meta_records[0].get("usd_cad_rate", 1.38))
+    except Exception:
+        pass
+
+    return data
+
+
+def load_portfolio() -> dict:
+    """
+    Source of truth logic:
+    - Cloud (has secrets): always load FROM Google Sheets
+      → If GSheet empty/fail: fall back to local JSON (first-time setup)
+      → After loading, write back to local JSON as cache
+    - Local (no secrets): load from local JSON only
+    """
+    # Detect Cloud vs Local
     try:
         _ = st.secrets["sheets"]["spreadsheet_id"]
-        has_secrets = True
+        is_cloud = True
     except Exception:
-        has_secrets = False
+        is_cloud = False
 
-    if not has_secrets:
-        # Local mode — use local JSON only
+    if not is_cloud:
+        # Local mode — JSON is source of truth
         return _load_and_fix_local()
 
-    # Cloud mode — local JSON is the source of truth (synced by save_portfolio)
-    return _load_and_fix_local()
+    # Cloud mode — Google Sheets is source of truth
+    gsheet_data = load_from_gsheet()
+
+    if gsheet_data is not None and gsheet_data.get("holdings"):
+        # Successfully loaded from GSheet — cache to local JSON
+        try:
+            with open(PORTFOLIO_FILE, "w") as f:
+                json.dump(gsheet_data, f, indent=2)
+        except Exception:
+            pass
+        return gsheet_data
+
+    # GSheet empty or failed — use local JSON and push to GSheet
+    local_data = _load_and_fix_local()
+    save_portfolio(local_data)  # populate GSheet from local
+    return local_data
 
 def get_gsheet_client():
     """Return an authenticated gspread client using Streamlit secrets, or None."""
@@ -2348,19 +2449,6 @@ def main():
         st.session_state["_force_reload"] = False
         st.cache_data.clear()
     portfolio = load_portfolio()
-
-    # One-time sync to populate Google Sheets if empty
-    client = get_gsheet_client()
-    if client:
-        try:
-            spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
-            sh = client.open_by_key(spreadsheet_id)
-            holdings_sheet = sh.worksheet("holdings")
-            existing = holdings_sheet.get_all_records()
-            if not existing:  # only sync if empty
-                save_portfolio(portfolio)
-        except:
-            pass
 
     # ── Header ──
     _btc_svg = '<svg width="36" height="36" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle;margin-right:10px;flex-shrink:0;"><circle cx="16" cy="16" r="16" fill="#f7931a"/><path d="M22.1 14.3c.3-2-1.2-3.1-3.3-3.8l.7-2.7-1.6-.4-.6 2.6-1.3-.3.6-2.6-1.6-.4-.7 2.7-1-.3v-.1l-2.2-.5-.4 1.7s1.2.3 1.2.3c.6.2.8.6.7 1l-.7 2.9v.1L11 17.9c-.1.3-.4.8-1.1.6 0 0-1.2-.3-1.2-.3l-.8 1.8 2.1.5 1.1.3-.7 2.7 1.6.4.7-2.7 1.3.3-.7 2.7 1.6.4.7-2.7c2.7.5 4.8.3 5.6-2.1.7-2-.1-3.1-1.4-3.8.9-.3 1.7-.9 1.9-2.2zm-3.4 4.7c-.5 2-3.8.9-4.9.7l.9-3.4c1.1.3 4.5.8 4 2.7zm.5-4.7c-.5 1.8-3.3.9-4.2.7l.8-3.1c.9.2 3.8.6 3.4 2.4z" fill="white"/></svg>'
