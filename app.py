@@ -1000,7 +1000,7 @@ def actual_vs_fixed_bar_chart(df):
 
 # ─── Historical PnL ──────────────────────────────────────────────────────────
 @st.cache_data(ttl=3600)
-def fetch_historical_pnl(holdings_json: str, usdcad: float):
+def fetch_historical_pnl(holdings_json: str, usdcad: float, _bust: str = ""):
     import json
     holdings = json.loads(holdings_json)
 
@@ -1308,11 +1308,13 @@ def generate_holdings_table(display_df, df):
             # Drift color
             drift_color = "#00d4aa" if drift_pct > 0 else ("#ff6b35" if drift_pct < 0 else "#555555")
 
-            # Target cell styles (highlight if gain_pct reached that target)
+            # Target cell styles (highlight based on actual allocation vs target)
             def _t(target):
-                if gain_pct >= target and target > 0:
-                    return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;background:rgba(0,212,170,0.15);color:#00d4aa;font-weight:600;"
-                return f"padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#555555;"
+                if target > 0 and abs(alloc_pct - target) <= 2.0:
+                    return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;background:rgba(247,147,26,0.15);color:#f7931a;font-weight:600;"
+                elif target > 0 and alloc_pct >= target:
+                    return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;background:rgba(0,212,170,0.12);color:#00d4aa;font-weight:600;"
+                return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#555555;"
 
             row_bg = "#111111" if row_index % 2 == 0 else "#161616"
             html += (
@@ -1462,7 +1464,7 @@ def sidebar_editor(portfolio, prices):
                 qty = value_usd / price if price > 0 else float(h["qty"])
                 st.caption(f"≈ {qty:.4f} units @ ${price:,.2f} current price")
                 acb    = st.number_input("AVG Price (USD)", value=float(h["acb_usd"]),
-                                         min_value=0.0, key=f"a{i}", format="%.2f")
+                                         min_value=0.0, key=f"a{i}", format="%.4f")
                 tgt    = st.number_input("Target % 1", value=float(h.get("target_pct", 0)),
                                          min_value=0.0, max_value=100.0, key=f"t{i}", format="%.1f")
                 tgt2   = st.number_input("Target % 2", value=float(h.get("target_pct_2", 0)),
@@ -1505,13 +1507,14 @@ def sidebar_editor(portfolio, prices):
                                                 key=f"buy_price_{i}", format="%.2f")
                     buy_qty = st.number_input("Buy Quantity", min_value=0.0,
                                               key=f"buy_qty_{i}", format="%.2f")
-                    total_cost = buy_price * buy_qty
-                    new_qty = qty + buy_qty
-                    new_avg_price = (qty * acb + buy_qty * buy_price) / new_qty if new_qty > 0 else acb
+                    _saved_qty = float(h["qty"])
+                    _saved_acb = float(h["acb_usd"])
+                    new_qty_preview = _saved_qty + buy_qty
+                    new_avg_preview = (_saved_qty * _saved_acb + buy_qty * buy_price) / new_qty_preview if new_qty_preview > 0 else _saved_acb
 
-                    st.write(f"• Total Cost: ${total_cost:,.2f}")
-                    st.write(f"• New Quantity: {new_qty:.4f}")
-                    st.write(f"• New AVG Price (USD): ${new_avg_price:,.4f}")
+                    st.write(f"• Total Cost: ${buy_price * buy_qty:,.2f}")
+                    st.write(f"• New Quantity: {new_qty_preview:.4f}")
+                    st.write(f"• New AVG Price (USD): ${new_avg_preview:,.4f}")
 
                     buy_date     = st.date_input("Date", value=datetime.now().date(),
                                                   key=f"buy_date_{i}")
@@ -1556,7 +1559,7 @@ def sidebar_editor(portfolio, prices):
                             for key in [f"v{i}", f"buy_price_{i}", f"buy_qty_{i}",
                                         f"sell_price_{i}", f"sell_qty_{i}"]:
                                 st.session_state.pop(key, None)
-                            st.session_state["_force_reload"] = True
+                            st.session_state["portfolio_cache"] = fresh
                             st.success(f"✅ Bought {buy_qty:.2f} {h['ticker']} @ ${buy_price:.2f} | New Qty: {new_qty:.4f}")
                             st.rerun()
                         else:
@@ -1622,7 +1625,7 @@ def sidebar_editor(portfolio, prices):
                             for key in [f"v{i}", f"buy_price_{i}", f"buy_qty_{i}",
                                         f"sell_price_{i}", f"sell_qty_{i}"]:
                                 st.session_state.pop(key, None)
-                            st.session_state["_force_reload"] = True
+                            st.session_state["portfolio_cache"] = fresh
                             pnl_sign = "+" if realized_pnl >= 0 else ""
                             st.success(f"✅ Sold {sell_qty:.2f} {h['ticker']} @ ${sell_price:.2f} | P&L: {pnl_sign}${realized_pnl:,.2f}")
                             st.rerun()
@@ -2716,7 +2719,7 @@ def main():
             "Asset":        row["ticker"],
             "Qty":          f"{row['qty']:.2f}",
             "Price (USD)":  f"${row['price_usd']:,.2f}",
-            "AVG Price (USD)":    f"${row['acb_usd']:,.2f}",
+            "AVG Price (USD)": f"${row['acb_usd']:,.4f}" if row['acb_usd'] < 1.0 else f"${row['acb_usd']:,.2f}",
             "Value (USD)":  f"${row['value_usd']:,.2f}",
             "Value (CAD)":  f"CA${row['value_cad']:,.2f}",
             "P&L (USD)":    f"{gain_sign}${row['gain_usd']:,.2f}  ({gain_sign}{row['gain_pct']:.1f}%)",
@@ -2913,8 +2916,9 @@ def main():
     import json
     holdings_json = json.dumps(portfolio["holdings"])
 
+    holdings_hash = str(hash(holdings_json))[:8]
     with st.spinner("Loading price history..."):
-        dates, portfolio_values = fetch_historical_pnl(holdings_json, usdcad)
+        dates, portfolio_values = fetch_historical_pnl(holdings_json, usdcad, _bust=holdings_hash)
         start_date = dates[0] if dates is not None else None
         btc_data, sp500_data, gold_data = fetch_benchmark(start_date) if start_date else (None, None, None)
 
