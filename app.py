@@ -367,12 +367,17 @@ def save_portfolio(data):
     client = get_gsheet_client()
     if client is not None:
         try:
+            import traceback
             spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
             sh = client.open_by_key(spreadsheet_id)
-            ws = sh.worksheet("portfolio")
-            ws.update("A1", json.dumps(data, indent=2))
-        except Exception as e:
-            st.warning(f"Could not save to Google Sheets: {e}")
+            try:
+                ws = sh.worksheet("portfolio")
+            except gspread.exceptions.WorksheetNotFound:
+                ws = sh.add_worksheet(title="portfolio", rows=1000, cols=10)
+            ws.clear()
+            ws.update("A1", [[json.dumps(data, indent=2)]])
+        except Exception:
+            st.warning(f"Could not save to Google Sheets:\n{traceback.format_exc()}")
 
 # ─── Price fetching ───────────────────────────────────────────────────────────
 @st.cache_data(ttl=60)
