@@ -1871,49 +1871,80 @@ def fetch_crypto_global() -> dict:
 
 @st.cache_data(ttl=300)
 def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
-    """Fetch funding rate, OI, OI history, and L/S ratio from Bybit public APIs."""
+    """Fetch funding rate, OI change, L/S ratio using CoinGlass public API."""
     d = {}
+
+    SYMBOL_MAP = {
+        "BTCUSDT":  "BTC",
+        "ETHUSDT":  "ETH",
+        "SOLUSDT":  "SOL",
+        "LINKUSDT": "LINK",
+    }
+    coin = SYMBOL_MAP.get(symbol, symbol.replace("USDT", ""))
+
+    # --- Funding Rate via CoinGlass ---
     try:
-        r = requests.get(
-            f"https://api.bybit.com/v5/market/tickers?category=linear&symbol={symbol}",
-            timeout=5,
-        ).json()
-        item = r.get("result", {}).get("list", [{}])[0]
-        fr = item.get("fundingRate")
-        if fr is not None:
-            d["funding_rate"] = float(fr) * 100
+        url = f"https://open-api.coinglass.com/public/v2/funding?symbol={coin}"
+        r = requests.get(url, timeout=8, headers={"accept": "application/json"})
+        data = r.json()
+        if data.get("success") and data.get("data"):
+            for exchange in data["data"]:
+                if exchange.get("exchangeName", "").lower() == "binance":
+                    fr = exchange.get("fundingRate")
+                    if fr is not None:
+                        d["funding_rate"] = float(fr)
+                    break
+            if "funding_rate" not in d and data["data"]:
+                fr = data["data"][0].get("fundingRate")
+                if fr is not None:
+                    d["funding_rate"] = float(fr)
     except Exception:
         pass
+
+    # --- Fallback funding rate endpoint ---
+    if "funding_rate" not in d:
+        try:
+            url = "https://open-api-v3.coinglass.com/api/futures/fundingRate/current-list"
+            r = requests.get(url, timeout=8, headers={"accept": "application/json"})
+            data = r.json()
+            for item in data.get("data", []):
+                if item.get("symbol", "").upper() == coin.upper():
+                    fr = item.get("fundingRate") or item.get("currentFundingRate")
+                    if fr is not None:
+                        d["funding_rate"] = float(fr) * 100
+                    break
+        except Exception:
+            pass
+
+    # --- Open Interest Change via CoinGlass ---
     try:
-        r = requests.get(
-            f"https://api.bybit.com/v5/market/open-interest"
-            f"?category=linear&symbol={symbol}&intervalTime=1d&limit=2",
-            timeout=5,
-        ).json()
-        items = r.get("result", {}).get("list", [])
-        if items:
-            d["oi"] = float(items[0]["openInterest"])
-        if len(items) >= 2:
-            oi_now  = float(items[0]["openInterest"])
-            oi_prev = float(items[1]["openInterest"])
-            if oi_prev > 0:
-                d["oi_change"] = (oi_now - oi_prev) / oi_prev * 100
+        url = f"https://open-api.coinglass.com/public/v2/open_interest?symbol={coin}&interval=h24"
+        r = requests.get(url, timeout=8, headers={"accept": "application/json"})
+        data = r.json()
+        if data.get("success") and data.get("data"):
+            items = data["data"]
+            if len(items) >= 2:
+                oi_now  = float(items[0].get("openInterest", 0))
+                oi_prev = float(items[1].get("openInterest", 0))
+                if oi_prev > 0:
+                    d["oi_change"] = (oi_now - oi_prev) / oi_prev * 100
     except Exception:
         pass
+
+    # --- Long/Short Ratio via CoinGlass ---
     try:
-        r = requests.get(
-            f"https://api.bybit.com/v5/market/account-ratio"
-            f"?category=linear&symbol={symbol}&period=1h&limit=1",
-            timeout=5,
-        ).json()
-        items = r.get("result", {}).get("list", [])
-        if items:
-            buy_ratio = float(items[0]["buyRatio"])
-            sell_ratio = float(items[0]["sellRatio"])
-            if sell_ratio > 0:
-                d["ls_ratio"] = buy_ratio / sell_ratio
+        url = f"https://open-api.coinglass.com/public/v2/long_short?symbol={coin}&interval=h1&limit=1"
+        r = requests.get(url, timeout=8, headers={"accept": "application/json"})
+        data = r.json()
+        if data.get("success") and data.get("data"):
+            item = data["data"][0] if data["data"] else {}
+            long_pct  = item.get("longRatio") or item.get("longAccount")
+            short_pct = item.get("shortRatio") or item.get("shortAccount")
+            if long_pct and short_pct and float(short_pct) > 0:
+                d["ls_ratio"] = float(long_pct) / float(short_pct)
     except Exception:
         pass
+
     return d
 
 
@@ -2018,11 +2049,14 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         td_l    = f'style="{td_base} text-align:left; font-weight:600;"'
 
         display = d.get("display", holding_ticker)
-        label   = display  # always show underlying crypto name (BTC, ETH, SOL, LINK)
-
         fr      = d.get("funding_rate")
         oi_chg  = d.get("oi_change")
         ls      = d.get("ls_ratio")
+
+        if fr is None and oi_chg is None and ls is None:
+            label = f'{display} <span title="Derivatives data unavailable in this region" style="cursor:help;">⚠️</span>'
+        else:
+            label = display
         ath     = d.get("ath_change")
         vol     = d.get("vol_30d")
 
