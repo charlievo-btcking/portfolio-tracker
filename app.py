@@ -631,22 +631,32 @@ def fetch_prices(tickers: tuple) -> dict:
     # --- Stocks & ETFs via yfinance (one by one to avoid batch parse failures) ---
     stock_tickers = [t for t in tickers if t not in COINGECKO_MAP and t != "CASH"]
     for ticker in stock_tickers:
+        fetched = False
+        # Primary: yf.download — more reliable on Cloud
         try:
-            price = float(yf.Ticker(ticker).fast_info.last_price)
-            if price and price > 0:
-                prices[ticker] = price
-                continue
+            raw = yf.download(
+                ticker, period="5d", interval="1d",
+                progress=False, auto_adjust=True
+            )
+            if not raw.empty:
+                close_series = raw["Close"]
+                if hasattr(close_series, "squeeze"):
+                    close_series = close_series.squeeze()
+                last_price = float(close_series.dropna().iloc[-1])
+                if last_price > 0:
+                    prices[ticker] = last_price
+                    fetched = True
         except Exception:
             pass
-        try:
-            data = yf.download(ticker, period="2d", interval="1d",
-                               progress=False, auto_adjust=True)
-            if not data.empty:
-                price = float(data["Close"].dropna().iloc[-1])
-                if price > 0:
-                    prices[ticker] = price
-        except Exception:
-            pass
+        # Fallback: fast_info
+        if not fetched:
+            try:
+                fi = yf.Ticker(ticker).fast_info
+                last_price = float(fi.last_price or 0)
+                if last_price > 0:
+                    prices[ticker] = last_price
+            except Exception:
+                pass
 
     # --- Crypto via CoinGecko (batch) ---
     cg_ids = {k: v for k, v in COINGECKO_MAP.items() if k in tickers}
@@ -2612,9 +2622,10 @@ def main():
     portfolio = sidebar_editor(portfolio, prices)
 
     usdcad = prices.get("USDCAD", portfolio.get("usd_cad_rate", 1.38))
-    # Update stored rate
+    # Only update the rate in session cache, do NOT save full portfolio here
     portfolio["usd_cad_rate"] = usdcad
-    save_portfolio(portfolio)
+    if "portfolio_cache" in st.session_state:
+        st.session_state["portfolio_cache"]["usd_cad_rate"] = usdcad
 
     df, total_usd = build_holdings_df(portfolio["holdings"], prices, usdcad)
     total_cad   = total_usd * usdcad
