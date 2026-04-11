@@ -1958,15 +1958,18 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
             url = (f"https://api.bybit.com/v5/market/account-ratio"
                    f"?category=linear&symbol={coin}USDT&period=1h&limit=1")
             r = requests.get(url, timeout=10)
+            d["_bybit_status"] = r.status_code
+            d["_bybit_raw"] = r.text[:300]
             if r.status_code == 200:
                 items = r.json().get("result", {}).get("list", [])
+                d["_bybit_items"] = str(items)[:200]
                 if items:
                     buy_ratio  = float(items[0].get("buyRatio", 0))
                     sell_ratio = float(items[0].get("sellRatio", 0))
                     if sell_ratio > 0:
                         d["ls_ratio"] = round(buy_ratio / sell_ratio, 3)
-        except Exception:
-            pass
+        except Exception as e:
+            d["_bybit_error"] = str(e)[:100]
 
     # --- Long/Short Ratio fallback: Bybit taker buy/sell volume ratio ---
     if "ls_ratio" not in d:
@@ -1999,6 +2002,7 @@ def fetch_all_ath() -> dict:
     for entry in all_entries:
         cg_id = entry["coingecko_id"]
         fetched = False
+        time.sleep(4)  # 4s gap before each coin to respect CoinGecko free tier
 
         # Attempt 1: /coins/{id} full market data
         for attempt in range(2):
@@ -2012,6 +2016,7 @@ def fetch_all_ath() -> dict:
                         "community_data": "false",
                         "developer_data": "false",
                     },
+                    headers={"Cache-Control": "no-cache", "accept": "application/json"},
                     timeout=15,
                 )
                 if resp.status_code == 200:
@@ -2039,7 +2044,6 @@ def fetch_all_ath() -> dict:
                 pass
 
         result.setdefault(cg_id, None)
-        time.sleep(2)  # 2s gap between coins — CoinGecko free tier limit is 30 req/min
 
     return result
 
@@ -2830,10 +2834,14 @@ def main():
 
             with st.expander("🔧 Debug: raw coin_data", expanded=True):
                 for _t, _d in coin_data.items():
-                    st.write(f"**{_t}**: ls_ratio={_d.get('ls_ratio')} | "
-                             f"ath_change={_d.get('ath_change')} | "
-                             f"funding={_d.get('funding_rate')} | "
-                             f"oi={_d.get('oi_change')}")
+                    st.write(
+                        f"**{_t}**: ls_ratio={_d.get('ls_ratio')} | "
+                        f"ath_change={_d.get('ath_change')} | "
+                        f"bybit_status={_d.get('_bybit_status')} | "
+                        f"bybit_raw={_d.get('_bybit_raw')} | "
+                        f"bybit_items={_d.get('_bybit_items')} | "
+                        f"bybit_error={_d.get('_bybit_error')}"
+                    )
 
         # --- Insight callouts ---
         if fng_val is not None and fng_val > 75:
