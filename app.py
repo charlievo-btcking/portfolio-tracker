@@ -1289,13 +1289,9 @@ def sidebar_editor(portfolio, prices):
 
                     buy_date     = st.date_input("Date", value=datetime.now().date(),
                                                   key=f"buy_date_{i}")
-                    buy_emotion  = st.selectbox("Emotion",
-                                                ["neutral", "confident", "fomo", "fearful", "greedy"],
-                                                key=f"buy_emotion_{i}")
                     buy_strategy = st.selectbox("Strategy",
                                                 ["dca", "rebalance", "momentum", "fundamental", "other"],
                                                 key=f"buy_strategy_{i}")
-                    buy_notes    = st.text_area("Notes", key=f"buy_notes_{i}", height=60)
 
                     if st.button("✅ Confirm Buy", key=f"buy_confirm_{i}"):
                         if buy_qty > 0:
@@ -1324,8 +1320,8 @@ def sidebar_editor(portfolio, prices):
                                 "price_usd":    buy_price,
                                 "total_usd":    buy_price * buy_qty,
                                 "fees_usd":     0.0,
-                                "notes":        buy_notes,
-                                "emotion":      buy_emotion,
+                                "notes":        "",
+                                "emotion":      "neutral",
                                 "strategy":     buy_strategy,
                                 "realized_pnl": None,
                             })
@@ -1359,13 +1355,9 @@ def sidebar_editor(portfolio, prices):
 
                     sell_date     = st.date_input("Date", value=datetime.now().date(),
                                                    key=f"sell_date_{i}")
-                    sell_emotion  = st.selectbox("Emotion",
-                                                  ["neutral", "confident", "fomo", "fearful", "greedy"],
-                                                  key=f"sell_emotion_{i}")
                     sell_strategy = st.selectbox("Strategy",
                                                   ["dca", "rebalance", "momentum", "fundamental", "other"],
                                                   key=f"sell_strategy_{i}")
-                    sell_notes    = st.text_area("Notes", key=f"sell_notes_{i}", height=60)
 
                     if st.button("✅ Confirm Sell", key=f"sell_confirm_{i}"):
                         if sell_qty <= 0:
@@ -1394,8 +1386,8 @@ def sidebar_editor(portfolio, prices):
                                 "price_usd":    sell_price,
                                 "total_usd":    sell_price * sell_qty,
                                 "fees_usd":     0.0,
-                                "notes":        sell_notes,
-                                "emotion":      sell_emotion,
+                                "notes":        "",
+                                "emotion":      "neutral",
                                 "strategy":     sell_strategy,
                                 "realized_pnl": realized_pnl,
                             })
