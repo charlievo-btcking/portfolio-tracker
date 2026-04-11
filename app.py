@@ -2001,8 +2001,10 @@ def fetch_all_ath() -> dict:
 
     for entry in all_entries:
         cg_id = entry["coingecko_id"]
+        if result.get(cg_id) is not None:
+            continue  # already fetched from batch
         fetched = False
-        time.sleep(4)  # 4s gap before each coin to respect CoinGecko free tier
+        time.sleep(6)  # longer delay to avoid 429
 
         # Attempt 1: /coins/{id} full market data
         for attempt in range(2):
@@ -2059,8 +2061,8 @@ def fetch_etf_netflow() -> dict:
     pages = {
         "bitcoin":   "https://farside.co.uk/bitcoin-etf-flow-all-data/",
         "ethereum":  "https://farside.co.uk/ethereum-etf-flow-all-data/",
-        "solana":    "https://farside.co.uk/solana-etf-flow-all-data/",
-        "chainlink": "https://farside.co.uk/chainlink-etf-flow-all-data/",
+        "solana":    "https://farside.co.uk/?p=1235",
+        "chainlink": "https://farside.co.uk/?p=1235",
     }
     headers = {
         "User-Agent": (
@@ -2077,7 +2079,10 @@ def fetch_etf_netflow() -> dict:
         try:
             resp = requests.get(url, headers=headers, timeout=12)
             result[f"_status_{cg_id}"] = resp.status_code
-            result[f"_raw_{cg_id}"] = resp.text[:500]
+            if cg_id in ("solana", "chainlink"):
+                result[f"_raw_{cg_id}"] = resp.text[:1000]
+            else:
+                result[f"_raw_{cg_id}"] = resp.text[:200]
 
             if resp.status_code != 200:
                 result[cg_id] = None
