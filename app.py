@@ -1630,19 +1630,9 @@ def sidebar_editor(portfolio, prices):
                             st.success(f"✅ Sold {sell_qty:.2f} {h['ticker']} @ ${sell_price:.2f} | P&L: {pnl_sign}${realized_pnl:,.2f}")
                             st.rerun()
 
-                # After a confirmed trade, reload qty/acb from disk
-                # to avoid overwriting with stale widget values
-                _fresh = load_portfolio()
-                _h_fresh = next(
-                    (x for x in _fresh["holdings"] if x["ticker"] == h["ticker"]),
-                    None
-                )
-                _qty_final = _h_fresh["qty"]     if _h_fresh else qty
-                _acb_final = _h_fresh["acb_usd"] if _h_fresh else acb
-
                 updated_holdings.append({
                     "name": asset, "ticker": asset, "type": selected_type,
-                    "qty": _qty_final, "acb_usd": _acb_final,
+                    "qty": float(h["qty"]), "acb_usd": float(h["acb_usd"]),
                     "target_pct": tgt, "target_pct_2": tgt2,
                     "target_pct_3": tgt3, "fixed_pct": fixed
                 })
@@ -2715,10 +2705,14 @@ def main():
     display_rows = []
     for _, row in df.iterrows():
         gain_sign = "+" if row["gain_usd"] >= 0 else ""
+        _p = row['price_usd']
+        _price_fmt = f"${_p:,.4f}" if _p < 1.0 else f"${_p:,.2f}"
+        _q = row['qty']
+        _qty_fmt = f"{_q:.4f}" if _q < 10 else f"{_q:.2f}"
         display_rows.append({
             "Asset":        row["ticker"],
-            "Qty":          f"{row['qty']:.2f}",
-            "Price (USD)":  f"${row['price_usd']:,.2f}",
+            "Qty":          _qty_fmt,
+            "Price (USD)":  _price_fmt,
             "AVG Price (USD)": f"${row['acb_usd']:,.4f}" if row['acb_usd'] < 1.0 else f"${row['acb_usd']:,.2f}",
             "Value (USD)":  f"${row['value_usd']:,.2f}",
             "Value (CAD)":  f"CA${row['value_cad']:,.2f}",
