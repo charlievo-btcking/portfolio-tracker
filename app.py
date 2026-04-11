@@ -17,6 +17,8 @@ import os
 import uuid
 from datetime import datetime
 import time
+import gspread
+from google.oauth2.service_account import Credentials
 
 # ─── Page config ────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -344,9 +346,46 @@ def load_portfolio():
             pass
     return DEFAULT_PORTFOLIO.copy()
 
+def get_gsheet_client():
+    """Return an authenticated gspread client using Streamlit secrets, or None."""
+    try:
+        creds_dict = dict(st.secrets["gcp_service_account"])
+        scopes = [
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive",
+        ]
+        creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
+        return gspread.authorize(creds)
+    except Exception:
+        return None
+
+
+def test_google_sheets_connection():
+    """Test Google Sheets connection and show result."""
+    client = get_gsheet_client()
+    if client is None:
+        st.error("❌ Google Sheets: Cannot create client — check Secrets")
+        return
+    try:
+        spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
+        sh = client.open_by_key(spreadsheet_id)
+        st.success(f"✅ Google Sheets connected: {sh.title}")
+    except Exception as e:
+        st.error(f"❌ Google Sheets error: {e}")
+
+
 def save_portfolio(data):
     with open(PORTFOLIO_FILE, "w") as f:
         json.dump(data, f, indent=2)
+    client = get_gsheet_client()
+    if client is not None:
+        try:
+            spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
+            sh = client.open_by_key(spreadsheet_id)
+            ws = sh.worksheet("portfolio")
+            ws.update("A1", json.dumps(data, indent=2))
+        except Exception as e:
+            st.warning(f"Could not save to Google Sheets: {e}")
 
 # ─── Price fetching ───────────────────────────────────────────────────────────
 @st.cache_data(ttl=60)
@@ -2011,6 +2050,7 @@ def main():
         st.session_state["_force_reload"] = False
         st.cache_data.clear()
     portfolio = load_portfolio()
+    test_google_sheets_connection()
 
     # ── Header ──
     _btc_svg = '<svg width="36" height="36" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle;margin-right:10px;flex-shrink:0;"><circle cx="16" cy="16" r="16" fill="#f7931a"/><path d="M22.1 14.3c.3-2-1.2-3.1-3.3-3.8l.7-2.7-1.6-.4-.6 2.6-1.3-.3.6-2.6-1.6-.4-.7 2.7-1-.3v-.1l-2.2-.5-.4 1.7s1.2.3 1.2.3c.6.2.8.6.7 1l-.7 2.9v.1L11 17.9c-.1.3-.4.8-1.1.6 0 0-1.2-.3-1.2-.3l-.8 1.8 2.1.5 1.1.3-.7 2.7 1.6.4.7-2.7 1.3.3-.7 2.7 1.6.4.7-2.7c2.7.5 4.8.3 5.6-2.1.7-2-.1-3.1-1.4-3.8.9-.3 1.7-.9 1.9-2.2zm-3.4 4.7c-.5 2-3.8.9-4.9.7l.9-3.4c1.1.3 4.5.8 4 2.7zm.5-4.7c-.5 1.8-3.3.9-4.2.7l.8-3.1c.9.2 3.8.6 3.4 2.4z" fill="white"/></svg>'
