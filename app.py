@@ -1424,6 +1424,17 @@ def sidebar_editor(portfolio, prices):
                 st.number_input("Value (CAD)", min_value=0.0, format="%.2f",
                                 key=f"v_cad_{i}", on_change=_on_cad_change)
 
+                if st.button("💾 Save Cash", key=f"save_cash_{i}"):
+                    fresh = load_portfolio()
+                    for holding in fresh["holdings"]:
+                        if holding["type"] == "cash":
+                            holding["qty"] = st.session_state[f"v_usd_{i}"]
+                            break
+                    save_portfolio(fresh)
+                    st.session_state["portfolio_cache"] = fresh
+                    st.success("✅ Cash saved!")
+                    st.rerun()
+
                 value_usd = st.session_state[f"v_usd_{i}"]
                 updated_holdings.append({
                     "name": h["name"], "ticker": h["ticker"], "type": "cash",
@@ -1449,7 +1460,7 @@ def sidebar_editor(portfolio, prices):
                 value_usd = st.number_input("Value (USD)", value=current_value,
                                             min_value=0.0, key=f"v{i}", format="%.2f")
                 qty = value_usd / price if price > 0 else float(h["qty"])
-                st.write(f"Quantity: {qty:.4f}")
+                st.caption(f"≈ {qty:.4f} units @ ${price:,.2f} current price")
                 acb    = st.number_input("AVG Price (USD)", value=float(h["acb_usd"]),
                                          min_value=0.0, key=f"a{i}", format="%.2f")
                 tgt    = st.number_input("Target % 1", value=float(h.get("target_pct", 0)),
@@ -1458,6 +1469,26 @@ def sidebar_editor(portfolio, prices):
                                          min_value=0.0, max_value=100.0, key=f"t2{i}", format="%.1f")
                 tgt3   = st.number_input("Target % 3", value=float(h.get("target_pct_3", 0)),
                                          min_value=0.0, max_value=100.0, key=f"t3{i}", format="%.1f")
+
+                # ── Save direct edits ──
+                if st.button("💾 Save Changes", key=f"save_{i}"):
+                    fresh = load_portfolio()
+                    for holding in fresh["holdings"]:
+                        if holding["ticker"] == h["ticker"]:
+                            holding["qty"]          = qty
+                            holding["acb_usd"]      = acb
+                            holding["fixed_pct"]    = fixed
+                            holding["target_pct"]   = tgt
+                            holding["target_pct_2"] = tgt2
+                            holding["target_pct_3"] = tgt3
+                            holding["type"]         = selected_type
+                            break
+                    save_portfolio(fresh)
+                    st.session_state["portfolio_cache"] = fresh
+                    for key in [f"v{i}", f"a{i}", f"f{i}", f"t{i}", f"t2{i}", f"t3{i}"]:
+                        st.session_state.pop(key, None)
+                    st.success(f"✅ {h['ticker']} saved!")
+                    st.rerun()
 
                 st.markdown("---")
                 st.markdown("### BUY / SELL")
@@ -1671,27 +1702,25 @@ def sidebar_editor(portfolio, prices):
             elif not live_price:
                 st.error("❌ Ticker not found — cannot add.")
             else:
-                updated_holdings.append({
-                    "name": new_asset, "ticker": new_asset, "type": new_type,
-                    "qty": new_qty, "acb_usd": new_acb,
-                    "target_pct": new_tgt, "target_pct_2": new_tgt2, "target_pct_3": new_tgt3,
-                    "fixed_pct": new_fixed, "alert_low": None, "alert_high": None,
-                })
                 # Persist CoinGecko mapping so fetch_prices() works for new crypto
                 if cg_id:
                     COINGECKO_MAP[new_asset] = cg_id
-                # Bug 3: save first, then clear + dirty flag + rerun
-                portfolio["holdings"] = updated_holdings
-                save_portfolio(portfolio)
+                # Load fresh data to avoid overwriting unsaved changes to other holdings
+                fresh = load_portfolio()
+                fresh["holdings"].append({
+                    "name": new_asset, "ticker": new_asset, "type": new_type,
+                    "qty": new_qty, "acb_usd": new_acb,
+                    "target_pct": new_tgt, "target_pct_2": new_tgt2, "target_pct_3": new_tgt3,
+                    "fixed_pct": new_fixed,
+                })
+                save_portfolio(fresh)
+                st.session_state["portfolio_cache"] = fresh
                 for k in ["new_as", "new_v", "new_a", "new_t", "new_t2", "new_t3", "new_f",
                           "new_type", "_new_as_prev", "_new_lookup"]:
                     st.session_state.pop(k, None)
                 st.session_state["portfolio_dirty"] = True
                 st.success(f"✅ {new_asset} added!")
                 st.rerun()
-
-    portfolio["holdings"] = updated_holdings
-    save_portfolio(portfolio)
 
     return portfolio
 
