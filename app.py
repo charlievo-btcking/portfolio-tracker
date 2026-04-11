@@ -2101,25 +2101,50 @@ def fetch_etf_netflow() -> dict:
                 continue
 
             html = resp.text
-            rows = re.findall(r'<tr[^>]*>(.*?)</tr>', html, re.DOTALL | re.IGNORECASE)
+
+            # Parse rows to find the most recent DATE row
+            # (skip any row where first cell is not a valid date)
+            import re as _re
+            from datetime import datetime as _dt
+
+            rows = _re.findall(r'<tr[^>]*>(.*?)</tr>', html, _re.DOTALL | _re.IGNORECASE)
 
             last_total = None
+            date_str = None
             for row in reversed(rows):
-                cells = re.findall(r'<td[^>]*>(.*?)</td>', row, re.DOTALL | re.IGNORECASE)
+                cells = _re.findall(r'<td[^>]*>(.*?)</td>', row, _re.DOTALL | _re.IGNORECASE)
                 if len(cells) < 3:
                     continue
-                cleaned = [re.sub(r'<[^>]+>', '', c).strip() for c in cells]
-                if not cleaned[0] or cleaned[0].lower() in ('date', 'total', ''):
+                # Clean HTML tags
+                cleaned = [_re.sub(r'<[^>]+>', '', c).strip() for c in cells]
+
+                # First cell must look like a date
+                date_str = cleaned[0]
+                is_date = bool(
+                    _re.match(r'\d{1,2}\s+\w+', date_str) or       # "11 Apr"
+                    _re.match(r'\d{1,2}/\d{1,2}/\d{2,4}', date_str) or  # "11/04/2026"
+                    _re.match(r'\d{4}-\d{2}-\d{2}', date_str)      # "2026-04-11"
+                )
+                if not is_date:
                     continue
-                total_str = cleaned[-1].replace(',', '').replace('(', '-').replace(')', '')
+
+                # Last cell = Total column
+                total_raw = cleaned[-1]
+                if not total_raw or total_raw in ('-', '—', ''):
+                    continue
+                total_raw = total_raw.replace(',', '').replace(' ', '')
+                if total_raw.startswith('(') and total_raw.endswith(')'):
+                    total_raw = '-' + total_raw[1:-1]
                 try:
-                    val = float(total_str)
-                    last_total = val
-                    break
+                    last_total = float(total_raw)
+                    break  # found most recent date row
                 except ValueError:
                     continue
 
-            result[cg_id] = last_total  # already in millions on Farside
+            result[cg_id] = last_total  # in USD millions
+            if last_total is not None:
+                result[f"_date_{cg_id}"] = date_str
+                result[f"_val_{cg_id}"] = last_total
 
         except Exception:
             result[cg_id] = None
@@ -2924,6 +2949,15 @@ def main():
                 f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
                 f"ETF Flow refreshes every 60 min"
             )
+
+            with st.expander("🔧 Debug: ETF Netflow", expanded=True):
+                for cg_id in ["bitcoin", "ethereum", "solana"]:
+                    st.write(
+                        f"**{cg_id}**: "
+                        f"date={etf_flow_raw.get(f'_date_{cg_id}')} | "
+                        f"value={etf_flow_raw.get(f'_val_{cg_id}')} | "
+                        f"final={etf_flow_raw.get(cg_id)}"
+                    )
 
         # --- Insight callouts ---
         if fng_val is not None and fng_val > 75:
