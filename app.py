@@ -438,11 +438,9 @@ def load_from_gsheet() -> dict | None:
 
 def load_portfolio() -> dict:
     """
-    Source of truth logic:
-    - Cloud (has secrets): always load FROM Google Sheets
-      → If GSheet empty/fail: fall back to local JSON (first-time setup)
-      → After loading, write back to local JSON as cache
-    - Local (no secrets): load from local JSON only
+    Cloud: reads from GSheet ONCE per session, caches in session_state.
+    Subsequent re-runs use the cached version — no extra API calls.
+    Local: reads from local JSON only.
     """
     # Detect Cloud vs Local
     try:
@@ -452,14 +450,22 @@ def load_portfolio() -> dict:
         is_cloud = False
 
     if not is_cloud:
-        # Local mode — JSON is source of truth
         return _load_and_fix_local()
 
-    # Cloud mode — Google Sheets is source of truth
+    # Cloud: use session_state cache to avoid repeated GSheet reads
+    # Only force-reload if explicitly requested (after save operations)
+    force_reload = st.session_state.pop("_gsheet_reload", False)
+
+    if "portfolio_cache" in st.session_state and not force_reload:
+        # Return cached version — no API call
+        return st.session_state["portfolio_cache"]
+
+    # First load or forced reload: read from GSheet
     gsheet_data = load_from_gsheet()
 
     if gsheet_data is not None and gsheet_data.get("holdings"):
-        # Successfully loaded from GSheet — cache to local JSON
+        st.session_state["portfolio_cache"] = gsheet_data
+        # Cache to local JSON as backup
         try:
             with open(PORTFOLIO_FILE, "w") as f:
                 json.dump(gsheet_data, f, indent=2)
@@ -469,7 +475,8 @@ def load_portfolio() -> dict:
 
     # GSheet empty or failed — use local JSON and push to GSheet
     local_data = _load_and_fix_local()
-    save_portfolio(local_data)  # populate GSheet from local
+    save_portfolio(local_data)
+    st.session_state["portfolio_cache"] = local_data
     return local_data
 
 def get_gsheet_client():
@@ -510,77 +517,110 @@ def save_portfolio(data: dict):
         st.warning("No Google Sheets client")
         return
 
-    try:
-        spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
-        sh = client.open_by_key(spreadsheet_id)
-    except Exception as e:
-        st.warning(f"Cannot open spreadsheet: {e}")
+    sh = None
+    for _attempt in range(3):
+        try:
+            spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
+            sh = client.open_by_key(spreadsheet_id)
+            break
+        except Exception as e:
+            if "429" in str(e):
+                time.sleep(2 ** _attempt)
+            else:
+                st.warning(f"Cannot open spreadsheet: {e}")
+                return
+    if sh is None:
+        st.warning("Google Sheets unavailable after retries — data saved locally only.")
         return
 
     # Save holdings
-    try:
-        holdings = data.get("holdings", [])
-        holdings_sheet = sh.worksheet("holdings")
-        headers = ["name", "ticker", "type", "qty", "acb_usd",
-                   "target_pct", "target_pct_2", "target_pct_3",
-                   "fixed_pct", "coingecko_id"]
-        rows = [headers]
-        for h in holdings:
-            rows.append([
-                str(h.get("name", "")),
-                str(h.get("ticker", "")),
-                str(h.get("type", "")),
-                float(h.get("qty", 0)),
-                float(h.get("acb_usd", 0)),
-                float(h.get("target_pct", 0)),
-                float(h.get("target_pct_2", 0)),
-                float(h.get("target_pct_3", 0)),
-                float(h.get("fixed_pct", 0)),
-                str(h.get("coingecko_id", "")),
-            ])
-        holdings_sheet.clear()
-        holdings_sheet.update(rows)
-    except Exception as e:
-        st.warning(f"Holdings save failed: {e}")
+    holdings = data.get("holdings", [])
+    headers = ["name", "ticker", "type", "qty", "acb_usd",
+               "target_pct", "target_pct_2", "target_pct_3",
+               "fixed_pct", "coingecko_id"]
+    rows = [headers]
+    for h in holdings:
+        rows.append([
+            str(h.get("name", "")),
+            str(h.get("ticker", "")),
+            str(h.get("type", "")),
+            float(h.get("qty", 0)),
+            float(h.get("acb_usd", 0)),
+            float(h.get("target_pct", 0)),
+            float(h.get("target_pct_2", 0)),
+            float(h.get("target_pct_3", 0)),
+            float(h.get("fixed_pct", 0)),
+            str(h.get("coingecko_id", "")),
+        ])
+    for _attempt in range(3):
+        try:
+            holdings_sheet = sh.worksheet("holdings")
+            holdings_sheet.clear()
+            time.sleep(0.5)
+            holdings_sheet.update(rows)
+            break
+        except Exception as e:
+            if "429" in str(e) and _attempt < 2:
+                time.sleep(2 ** _attempt)
+            else:
+                st.warning(f"Holdings save failed: {e}")
+                break
 
     # Save trades
-    try:
-        trades = data.get("trades", [])
-        trades_sheet = sh.worksheet("trades")
-        trade_headers = ["id", "date", "ticker", "action", "qty",
-                         "price_usd", "total_usd", "fees_usd",
-                         "notes", "emotion", "strategy", "realized_pnl"]
-        trade_rows = [trade_headers]
-        for t in trades:
-            trade_rows.append([
-                str(t.get("id", "")),
-                str(t.get("date", "")),
-                str(t.get("ticker", "")),
-                str(t.get("action", "")),
-                float(t.get("qty", 0)),
-                float(t.get("price_usd", 0)),
-                float(t.get("total_usd", 0)),
-                float(t.get("fees_usd", 0)),
-                str(t.get("notes", "")),
-                str(t.get("emotion", "")),
-                str(t.get("strategy", "")),
-                str(t.get("realized_pnl", "")) if t.get("realized_pnl") is not None else "",
-            ])
-        trades_sheet.clear()
-        trades_sheet.update(trade_rows)
-    except Exception as e:
-        st.warning(f"Trades save failed: {e}")
+    trades = data.get("trades", [])
+    trade_headers = ["id", "date", "ticker", "action", "qty",
+                     "price_usd", "total_usd", "fees_usd",
+                     "notes", "emotion", "strategy", "realized_pnl"]
+    trade_rows = [trade_headers]
+    for t in trades:
+        trade_rows.append([
+            str(t.get("id", "")),
+            str(t.get("date", "")),
+            str(t.get("ticker", "")),
+            str(t.get("action", "")),
+            float(t.get("qty", 0)),
+            float(t.get("price_usd", 0)),
+            float(t.get("total_usd", 0)),
+            float(t.get("fees_usd", 0)),
+            str(t.get("notes", "")),
+            str(t.get("emotion", "")),
+            str(t.get("strategy", "")),
+            str(t.get("realized_pnl", "")) if t.get("realized_pnl") is not None else "",
+        ])
+    for _attempt in range(3):
+        try:
+            trades_sheet = sh.worksheet("trades")
+            trades_sheet.clear()
+            time.sleep(0.5)
+            trades_sheet.update(trade_rows)
+            break
+        except Exception as e:
+            if "429" in str(e) and _attempt < 2:
+                time.sleep(2 ** _attempt)
+            else:
+                st.warning(f"Trades save failed: {e}")
+                break
 
     # Save meta
-    try:
-        meta_sheet = sh.worksheet("meta")
-        meta_sheet.clear()
-        meta_sheet.update([
-            ["usd_cad_rate"],
-            [float(data.get("usd_cad_rate", 1.38))],
-        ])
-    except Exception as e:
-        st.warning(f"Meta save failed: {e}")
+    for _attempt in range(3):
+        try:
+            meta_sheet = sh.worksheet("meta")
+            meta_sheet.clear()
+            meta_sheet.update([
+                ["usd_cad_rate"],
+                [float(data.get("usd_cad_rate", 1.38))],
+            ])
+            break
+        except Exception as e:
+            if "429" in str(e) and _attempt < 2:
+                time.sleep(2 ** _attempt)
+            else:
+                st.warning(f"Meta save failed: {e}")
+                break
+
+    # Update session cache immediately so next load doesn't re-read GSheet
+    st.session_state["portfolio_cache"] = data
+    st.session_state["_gsheet_reload"] = False
 
 # ─── Price fetching ───────────────────────────────────────────────────────────
 @st.cache_data(ttl=60)
@@ -2447,6 +2487,7 @@ def main():
         st.session_state["portfolio_dirty"] = False
     if st.session_state.get("_force_reload"):
         st.session_state["_force_reload"] = False
+        st.session_state.pop("portfolio_cache", None)
         st.cache_data.clear()
     portfolio = load_portfolio()
 
@@ -2797,7 +2838,8 @@ def main():
                     fresh["trades"] = [x for x in fresh["trades"] if x["id"] != t["id"]]
                     save_portfolio(fresh)
                     st.success("✅ Trade deleted")
-                    st.cache_data.clear()
+                    # Update session cache immediately so UI reflects change without GSheet re-read
+                    st.session_state["portfolio_cache"] = fresh
                     st.rerun()
 
         # ── Insights ──
