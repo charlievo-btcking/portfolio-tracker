@@ -1852,96 +1852,93 @@ HEALTH_MONITOR_MAP = {
 @st.cache_data(ttl=300)
 def fetch_crypto_global() -> dict:
     result = {}
+    # Fear & Greed - always works
     try:
-        fng   = requests.get("https://api.alternative.me/fng/?limit=1", timeout=6).json()
+        fng = requests.get(
+            "https://api.alternative.me/fng/?limit=1",
+            timeout=10,
+        ).json()
         entry = fng["data"][0]
         result["fng_value"] = int(entry["value"])
         result["fng_label"] = entry["value_classification"]
     except Exception:
         pass
-    try:
-        g = requests.get("https://api.coingecko.com/api/v3/global", timeout=8).json()["data"]
-        result["btc_dom"]    = g["market_cap_percentage"].get("btc")
-        result["total_mcap"] = g.get("total_market_cap", {}).get("usd")
-        result["mcap_change"]= g.get("market_cap_change_percentage_24h_usd")
-    except Exception:
-        pass
+    # CoinGecko global - retry up to 3 times
+    for attempt in range(3):
+        try:
+            g = requests.get(
+                "https://api.coingecko.com/api/v3/global",
+                timeout=15,
+                headers={"accept": "application/json"},
+            ).json()["data"]
+            result["btc_dom"]     = g["market_cap_percentage"].get("btc")
+            result["total_mcap"]  = g.get("total_market_cap", {}).get("usd")
+            result["mcap_change"] = g.get("market_cap_change_percentage_24h_usd")
+            break
+        except Exception:
+            time.sleep(2)
     return result
 
 
 @st.cache_data(ttl=300)
 def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
-    """Fetch funding rate, OI change, L/S ratio using CoinGlass public API."""
+    """
+    Try multiple free public APIs for derivatives data.
+    Falls back gracefully if all fail.
+    """
     d = {}
+    coin = symbol.replace("USDT", "")
 
-    SYMBOL_MAP = {
-        "BTCUSDT":  "BTC",
-        "ETHUSDT":  "ETH",
-        "SOLUSDT":  "SOL",
-        "LINKUSDT": "LINK",
-    }
-    coin = SYMBOL_MAP.get(symbol, symbol.replace("USDT", ""))
-
-    # --- Funding Rate via CoinGlass ---
+    # --- Funding Rate: Bitget (no geo-restriction) ---
     try:
-        url = f"https://open-api.coinglass.com/public/v2/funding?symbol={coin}"
-        r = requests.get(url, timeout=8, headers={"accept": "application/json"})
+        url = f"https://api.bitget.com/api/v2/mix/market/current-fund-rate?symbol={coin}USDT&productType=usdt-futures"
+        r = requests.get(url, timeout=8)
         data = r.json()
-        if data.get("success") and data.get("data"):
-            for exchange in data["data"]:
-                if exchange.get("exchangeName", "").lower() == "binance":
-                    fr = exchange.get("fundingRate")
-                    if fr is not None:
-                        d["funding_rate"] = float(fr)
-                    break
-            if "funding_rate" not in d and data["data"]:
-                fr = data["data"][0].get("fundingRate")
-                if fr is not None:
-                    d["funding_rate"] = float(fr)
+        if data.get("code") == "00000" and data.get("data"):
+            fr = float(data["data"][0].get("fundingRate", 0)) * 100
+            d["funding_rate"] = fr
     except Exception:
         pass
 
-    # --- Fallback funding rate endpoint ---
+    # --- Funding Rate fallback: OKX ---
     if "funding_rate" not in d:
         try:
-            url = "https://open-api-v3.coinglass.com/api/futures/fundingRate/current-list"
-            r = requests.get(url, timeout=8, headers={"accept": "application/json"})
+            inst_id = f"{coin}-USDT-SWAP"
+            url = f"https://www.okx.com/api/v5/public/funding-rate?instId={inst_id}"
+            r = requests.get(url, timeout=8)
             data = r.json()
-            for item in data.get("data", []):
-                if item.get("symbol", "").upper() == coin.upper():
-                    fr = item.get("fundingRate") or item.get("currentFundingRate")
-                    if fr is not None:
-                        d["funding_rate"] = float(fr) * 100
-                    break
+            if data.get("code") == "0" and data.get("data"):
+                fr = float(data["data"][0].get("fundingRate", 0)) * 100
+                d["funding_rate"] = fr
         except Exception:
             pass
 
-    # --- Open Interest Change via CoinGlass ---
+    # --- OI Change: OKX ---
     try:
-        url = f"https://open-api.coinglass.com/public/v2/open_interest?symbol={coin}&interval=h24"
-        r = requests.get(url, timeout=8, headers={"accept": "application/json"})
+        url = f"https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-volume?ccy={coin}&period=1D&limit=2"
+        r = requests.get(url, timeout=8)
         data = r.json()
-        if data.get("success") and data.get("data"):
+        if data.get("code") == "0" and data.get("data"):
             items = data["data"]
             if len(items) >= 2:
-                oi_now  = float(items[0].get("openInterest", 0))
-                oi_prev = float(items[1].get("openInterest", 0))
+                oi_now  = float(items[0][1])
+                oi_prev = float(items[1][1])
                 if oi_prev > 0:
                     d["oi_change"] = (oi_now - oi_prev) / oi_prev * 100
     except Exception:
         pass
 
-    # --- Long/Short Ratio via CoinGlass ---
+    # --- Long/Short Ratio: OKX ---
     try:
-        url = f"https://open-api.coinglass.com/public/v2/long_short?symbol={coin}&interval=h1&limit=1"
-        r = requests.get(url, timeout=8, headers={"accept": "application/json"})
+        url = f"https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy={coin}&period=1H&limit=1"
+        r = requests.get(url, timeout=8)
         data = r.json()
-        if data.get("success") and data.get("data"):
-            item = data["data"][0] if data["data"] else {}
-            long_pct  = item.get("longRatio") or item.get("longAccount")
-            short_pct = item.get("shortRatio") or item.get("shortAccount")
-            if long_pct and short_pct and float(short_pct) > 0:
-                d["ls_ratio"] = float(long_pct) / float(short_pct)
+        if data.get("code") == "0" and data.get("data"):
+            item = data["data"][0]
+            long_pct  = float(item[1])
+            short_pct = float(item[2])
+            if short_pct > 0:
+                d["ls_ratio"] = long_pct / short_pct
     except Exception:
         pass
 
