@@ -2051,37 +2051,65 @@ def fetch_all_ath() -> dict:
 @st.cache_data(ttl=3600)
 def fetch_etf_netflow() -> dict:
     """
-    Fetch daily ETF netflow for BTC, ETH, SOL, LINK from SoSoValue.
-    Returns dict: {coingecko_id: netflow_usd_million_or_none}
+    Scrape daily ETF netflow from Farside Investors (plain HTML, no bot protection).
+    Returns dict: {cg_id: netflow_float_millions_or_none}
     """
-    result = {}
-    endpoints = {
-        "bitcoin":   "https://sosovalue.com/api/etf/us-btc-spot/flow/daily/latest",
-        "ethereum":  "https://sosovalue.com/api/etf/us-eth-spot/flow/daily/latest",
-        "solana":    "https://sosovalue.com/api/etf/us-sol-spot/flow/daily/latest",
-        "chainlink": "https://sosovalue.com/api/etf/us-link-spot/flow/daily/latest",
+    import re
+
+    pages = {
+        "bitcoin":   "https://farside.co.uk/bitcoin-etf-flow-all-data/",
+        "ethereum":  "https://farside.co.uk/ethereum-etf-flow-all-data/",
+        "solana":    "https://farside.co.uk/solana-etf-flow-all-data/",
+        "chainlink": "https://farside.co.uk/chainlink-etf-flow-all-data/",
     }
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Referer": "https://sosovalue.com/",
-        "Accept": "application/json",
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/120.0.0.0 Safari/537.36"
+        ),
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
     }
-    for cg_id, url in endpoints.items():
+    result = {}
+
+    for cg_id, url in pages.items():
         try:
-            resp = requests.get(url, headers=headers, timeout=10)
+            resp = requests.get(url, headers=headers, timeout=12)
             result[f"_status_{cg_id}"] = resp.status_code
-            result[f"_raw_{cg_id}"] = resp.text[:300]
-            if resp.status_code == 200:
-                data = resp.json()
-                flow = (data.get("totalNetInflow")
-                        or data.get("netInflow")
-                        or data.get("flow")
-                        or data.get("data", {}).get("totalNetInflow"))
-                if flow is not None:
-                    result[cg_id] = float(flow) / 1e6
+            result[f"_raw_{cg_id}"] = resp.text[:500]
+
+            if resp.status_code != 200:
+                result[cg_id] = None
+                continue
+
+            html = resp.text
+            rows = re.findall(r'<tr[^>]*>(.*?)</tr>', html, re.DOTALL | re.IGNORECASE)
+
+            last_total = None
+            for row in reversed(rows):
+                cells = re.findall(r'<td[^>]*>(.*?)</td>', row, re.DOTALL | re.IGNORECASE)
+                if len(cells) < 3:
+                    continue
+                cleaned = [re.sub(r'<[^>]+>', '', c).strip() for c in cells]
+                if not cleaned[0] or cleaned[0].lower() in ('date', 'total', ''):
+                    continue
+                total_str = cleaned[-1].replace(',', '').replace('(', '-').replace(')', '')
+                try:
+                    val = float(total_str)
+                    last_total = val
+                    break
+                except ValueError:
+                    continue
+
+            result[cg_id] = last_total  # already in millions on Farside
+
         except Exception as e:
-            result[f"_error_{cg_id}"] = str(e)[:100]
-        time.sleep(0.5)
+            result[f"_error_{cg_id}"] = str(e)[:150]
+            result[cg_id] = None
+
+        time.sleep(0.8)
+
     return result
 
 
@@ -2873,14 +2901,13 @@ def main():
                 f"Vol & ATH refresh every 60 min"
             )
 
-            with st.expander("🔧 Debug: raw coin_data", expanded=True):
-                st.write("**ETF Netflow raw:**", {k: v for k, v in etf_flow_raw.items()})
-                for _t, _d in coin_data.items():
+            with st.expander("🔧 Debug: ETF Netflow", expanded=True):
+                for cg_id in ["bitcoin", "ethereum", "solana", "chainlink"]:
                     st.write(
-                        f"**{_t}**: etf_netflow={_d.get('etf_netflow')} | "
-                        f"ath_change={_d.get('ath_change')} | "
-                        f"funding={_d.get('funding_rate')} | "
-                        f"oi={_d.get('oi_change')}"
+                        f"**{cg_id}**: "
+                        f"status={etf_flow_raw.get(f'_status_{cg_id}')} | "
+                        f"value={etf_flow_raw.get(cg_id)} | "
+                        f"raw={str(etf_flow_raw.get(f'_raw_{cg_id}', ''))[:200]}"
                     )
 
         # --- Insight callouts ---
