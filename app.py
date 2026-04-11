@@ -1859,7 +1859,7 @@ def fetch_crypto_global() -> dict:
 
 
 @st.cache_data(ttl=300)
-def _fetch_binance(symbol: str) -> dict:
+def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
     """Fetch funding rate, OI, OI history, and L/S ratio from Bybit public APIs."""
     d = {}
     try:
@@ -1961,7 +1961,7 @@ def fetch_crypto_health(holdings_tickers: tuple, ath_data: str, vol_data: str) -
         if not entry:
             continue
         d = {"display": entry["display"]}
-        d.update(_fetch_binance(entry["binance_symbol"]))
+        d.update(_fetch_binance(entry["binance_symbol"], _cbust=datetime.now().strftime("%Y-%m-%d-%H")))
         d["ath_change"] = ath.get(entry["coingecko_id"])
         d["vol_30d"]    = vol.get(entry["display"])
         result[holding_ticker] = d
