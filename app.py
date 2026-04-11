@@ -2488,8 +2488,11 @@ def main():
                 st.markdown(_row_html(t, idx), unsafe_allow_html=True)
             with c_del:
                 if st.button("🗑", key=f"del_{t['id'][:8]}", help="Delete this trade"):
-                    portfolio["trades"] = [x for x in portfolio["trades"] if x["id"] != t["id"]]
-                    save_portfolio(portfolio)
+                    fresh = load_portfolio()
+                    fresh["trades"] = [x for x in fresh["trades"] if x["id"] != t["id"]]
+                    save_portfolio(fresh)
+                    st.success("✅ Trade deleted")
+                    st.cache_data.clear()
                     st.rerun()
 
         # ── Insights ──
