@@ -2142,9 +2142,6 @@ def fetch_etf_netflow() -> dict:
                     continue
 
             result[cg_id] = last_total  # in USD millions
-            if last_total is not None:
-                result[f"_date_{cg_id}"] = date_str
-                result[f"_val_{cg_id}"] = last_total
 
         except Exception:
             result[cg_id] = None
@@ -2795,15 +2792,9 @@ def main():
         t for t in list(stock_tickers) + [t for t in MAG8_TICKERS if t not in stock_tickers]
     )
     if all_fund_tickers:
-        if st.button("🔄 Refresh Fundamentals"):
-            st.cache_data.clear()
-            st.rerun()
         with st.spinner("Loading fundamentals..."):
             cache_bust = datetime.now().strftime("%Y-%m-%d-%H-%M")
             fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
-        with st.expander("🔧 Debug: Stock fundamentals raw", expanded=True):
-            for ticker, d in fund_data.items():
-                st.write(f"**{ticker}**: {d}")
         mag8_extra = [t for t in MAG8_TICKERS if t not in set(stock_tickers)]
         num_rows = len(stock_tickers) + len(mag8_extra) + 3
         header_height = 40
@@ -2950,14 +2941,6 @@ def main():
                 f"ETF Flow refreshes every 60 min"
             )
 
-            with st.expander("🔧 Debug: ETF Netflow", expanded=True):
-                for cg_id in ["bitcoin", "ethereum", "solana"]:
-                    st.write(
-                        f"**{cg_id}**: "
-                        f"date={etf_flow_raw.get(f'_date_{cg_id}')} | "
-                        f"value={etf_flow_raw.get(f'_val_{cg_id}')} | "
-                        f"final={etf_flow_raw.get(cg_id)}"
-                    )
 
         # --- Insight callouts ---
         if fng_val is not None and fng_val > 75:
