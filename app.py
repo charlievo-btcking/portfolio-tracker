@@ -322,7 +322,8 @@ DEFAULT_PORTFOLIO = {
 }
 
 # ─── Persist portfolio ────────────────────────────────────────────────────────
-def load_portfolio():
+def _load_and_fix_local() -> dict:
+    """Load portfolio from local JSON and apply auto-corrections."""
     if os.path.exists(PORTFOLIO_FILE):
         try:
             with open(PORTFOLIO_FILE) as f:
@@ -330,18 +331,15 @@ def load_portfolio():
             dirty = False
             for h in data.get("holdings", []):
                 ticker = h.get("ticker", "").upper()
-                # Restore CoinGecko mappings for added assets
                 cg_id = h.get("coingecko_id")
                 if cg_id and ticker:
                     COINGECKO_MAP[ticker] = cg_id
-                # Auto-correct known stock/ETF types
                 if ticker in KNOWN_STOCKS and h.get("type") != "stock":
                     h["type"] = "stock"
                     dirty = True
                 elif ticker in KNOWN_ETFS and h.get("type") != "etf":
                     h["type"] = "etf"
                     dirty = True
-                # Cap corrupted target percentages (>50% for a single asset is invalid)
                 for key in ["target_pct", "target_pct_2", "target_pct_3"]:
                     if h.get(key, 0) > 50:
                         h[key] = 0.0
@@ -356,6 +354,22 @@ def load_portfolio():
         except:
             pass
     return DEFAULT_PORTFOLIO.copy()
+
+
+def load_portfolio():
+    # Check if secrets are available (only on Streamlit Cloud)
+    try:
+        _ = st.secrets["sheets"]["spreadsheet_id"]
+        has_secrets = True
+    except Exception:
+        has_secrets = False
+
+    if not has_secrets:
+        # Local mode — use local JSON only
+        return _load_and_fix_local()
+
+    # Cloud mode — local JSON is the source of truth (synced by save_portfolio)
+    return _load_and_fix_local()
 
 def get_gsheet_client():
     """Return an authenticated gspread client using Streamlit secrets, or None."""
@@ -373,12 +387,22 @@ def get_gsheet_client():
 
 
 def save_portfolio(data: dict):
-    # Local backup
+    # Always save locally
     try:
         with open(PORTFOLIO_FILE, "w") as f:
             json.dump(data, f, indent=2)
     except Exception as e:
         st.warning(f"Local save failed: {e}")
+
+    # Only sync to Google Sheets on Streamlit Cloud (secrets available)
+    try:
+        _ = st.secrets["sheets"]["spreadsheet_id"]
+        has_secrets = True
+    except Exception:
+        has_secrets = False
+
+    if not has_secrets:
+        return  # Running locally — skip Google Sheets to avoid overwriting cloud data
 
     client = get_gsheet_client()
     if client is None:
