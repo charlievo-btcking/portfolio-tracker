@@ -1866,10 +1866,10 @@ def generate_fundamentals_table(fund: dict, holding_tickers: set = None, mag8_ti
 # ─── Crypto Health Monitor ────────────────────────────────────────────────────
 # Holdings → underlying crypto mapping
 HEALTH_MONITOR_MAP = {
-    "IBIT": {"display": "BTC",  "coingecko_id": "bitcoin",   "binance_symbol": "BTCUSDT"},
-    "ETHA": {"display": "ETH",  "coingecko_id": "ethereum",  "binance_symbol": "ETHUSDT"},
-    "SOL":  {"display": "SOL",  "coingecko_id": "solana",    "binance_symbol": "SOLUSDT"},
-    "LINK": {"display": "LINK", "coingecko_id": "chainlink", "binance_symbol": "LINKUSDT"},
+    "IBIT": {"display": "BTC",  "coingecko_id": "bitcoin",   "binance_symbol": "BTCUSDT",  "sosovalue_index": "us-btc-spot"},
+    "ETHA": {"display": "ETH",  "coingecko_id": "ethereum",  "binance_symbol": "ETHUSDT",  "sosovalue_index": "us-eth-spot"},
+    "SOL":  {"display": "SOL",  "coingecko_id": "solana",    "binance_symbol": "SOLUSDT",  "sosovalue_index": "us-sol-spot"},
+    "LINK": {"display": "LINK", "coingecko_id": "chainlink", "binance_symbol": "LINKUSDT", "sosovalue_index": "us-link-spot"},
 }
 
 
@@ -2049,6 +2049,43 @@ def fetch_all_ath() -> dict:
 
 
 @st.cache_data(ttl=3600)
+def fetch_etf_netflow() -> dict:
+    """
+    Fetch daily ETF netflow for BTC, ETH, SOL, LINK from SoSoValue.
+    Returns dict: {coingecko_id: netflow_usd_million_or_none}
+    """
+    result = {}
+    endpoints = {
+        "bitcoin":   "https://sosovalue.com/api/etf/us-btc-spot/flow/daily/latest",
+        "ethereum":  "https://sosovalue.com/api/etf/us-eth-spot/flow/daily/latest",
+        "solana":    "https://sosovalue.com/api/etf/us-sol-spot/flow/daily/latest",
+        "chainlink": "https://sosovalue.com/api/etf/us-link-spot/flow/daily/latest",
+    }
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Referer": "https://sosovalue.com/",
+        "Accept": "application/json",
+    }
+    for cg_id, url in endpoints.items():
+        try:
+            resp = requests.get(url, headers=headers, timeout=10)
+            result[f"_status_{cg_id}"] = resp.status_code
+            result[f"_raw_{cg_id}"] = resp.text[:300]
+            if resp.status_code == 200:
+                data = resp.json()
+                flow = (data.get("totalNetInflow")
+                        or data.get("netInflow")
+                        or data.get("flow")
+                        or data.get("data", {}).get("totalNetInflow"))
+                if flow is not None:
+                    result[cg_id] = float(flow) / 1e6
+        except Exception as e:
+            result[f"_error_{cg_id}"] = str(e)[:100]
+        time.sleep(0.5)
+    return result
+
+
+@st.cache_data(ttl=3600)
 def fetch_all_30d_vols() -> dict:
     """Compute 30d annualised volatility via yfinance using log returns."""
     TICKER_MAP = {"BTC": "BTC-USD", "ETH": "ETH-USD", "SOL": "SOL-USD", "LINK": "LINK-USD"}
@@ -2104,7 +2141,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         ("Asset",        ""),
         ("Funding Rate", "Perp rate/8h"),
         ("OI Change",    "24h OI delta"),
-        ("Long/Short",   "L/S account ratio"),
+        ("ETF Netflow",  "Daily USD flow (M)"),
         ("From ATH",     "vs All-Time High"),
         ("30d Vol",      "Annualised vol"),
         ("Signal",       "Overall"),
@@ -2131,17 +2168,17 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         td_r    = f'style="{td_base} text-align:right;"'
         td_l    = f'style="{td_base} text-align:left; font-weight:600;"'
 
-        display = d.get("display", holding_ticker)
-        fr      = d.get("funding_rate")
-        oi_chg  = d.get("oi_change")
-        ls      = d.get("ls_ratio")
+        display  = d.get("display", holding_ticker)
+        fr       = d.get("funding_rate")
+        oi_chg   = d.get("oi_change")
+        etf_flow = d.get("etf_netflow")
+        ath      = d.get("ath_change")
+        vol      = d.get("vol_30d")
 
-        if fr is None and oi_chg is None and ls is None:
+        if fr is None and oi_chg is None:
             label = f'{display} <span title="Derivatives data unavailable in this region" style="cursor:help;">⚠️</span>'
         else:
             label = display
-        ath     = d.get("ath_change")
-        vol     = d.get("vol_30d")
 
         # Funding rate
         if fr is not None:
@@ -2165,14 +2202,16 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         else:
             oi_html = NA
 
-        # Long/Short ratio
-        if ls is not None:
-            if ls > 1.5:   lbg, lfg, ltip = "#ffe0d4", "#cc3300", " ⚠️ Longs crowded"
-            elif ls >= 1:  lbg, lfg, ltip = "#fff8cc", "#8a6d00", ""
-            else:          lbg, lfg, ltip = "#d4f5ee", "#007a5e", ""
-            ls_html = _health_badge(f"{ls:.2f}{ltip}", lbg, lfg)
+        # ETF Netflow
+        if etf_flow is not None:
+            if etf_flow > 50:     efg, ebg = "#007a5e", "#d4f5ee"
+            elif etf_flow > 0:    efg, ebg = "#007a5e", "#e8f9f4"
+            elif etf_flow > -50:  efg, ebg = "#8a6d00", "#fff8cc"
+            else:                 efg, ebg = "#cc3300", "#ffe0d4"
+            sign = "+" if etf_flow >= 0 else ""
+            etf_html = _health_badge(f"{sign}{etf_flow:.1f}M", ebg, efg)
         else:
-            ls_html = NA
+            etf_html = NA
 
         # From ATH
         if ath is not None:
@@ -2194,26 +2233,21 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
 
         # Signal — green count across all metrics
         checks = [
-            (fr,     lambda v: -0.001 <= v <= 0.005),
-            (oi_chg, lambda v: v > 0),
-            (ls,     lambda v: v <= 1.5),
-            (ath,    lambda v: v > -30),
-            (vol,    lambda v: v < 80),
+            (fr,       lambda v: -0.001 <= v <= 0.005),
+            (oi_chg,   lambda v: v > 0),
+            (etf_flow, lambda v: v > 0),
+            (ath,      lambda v: v > -30),
+            (vol,      lambda v: v < 80),
         ]
         greens = sum(1 for val, fn in checks if val is not None and fn(val))
         total  = sum(1 for val, _  in checks if val is not None)
         if total > 0:
-            # Force WEAK if longs are critically overleveraged
-            if ls is not None and ls > 2.0:
-                sig = "🔴 WEAK"
-            else:
-                score = greens / total * 100
-                # Global market penalty (applied to score, not count)
-                if fng_val is not None and fng_val < 25:
-                    score -= 20
-                if btc_dom is not None and btc_dom > 55:
-                    score -= 10
-                sig = "🟢 STRONG" if score >= 65 else ("🟡 NEUTRAL" if score >= 40 else "🔴 WEAK")
+            score = greens / total * 100
+            if fng_val is not None and fng_val < 25:
+                score -= 20
+            if btc_dom is not None and btc_dom > 55:
+                score -= 10
+            sig = "🟢 STRONG" if score >= 65 else ("🟡 NEUTRAL" if score >= 40 else "🔴 WEAK")
             sig_html = f'<span style="font-weight:600;">{sig}</span>'
         else:
             sig_html = NA
@@ -2222,7 +2256,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
                  f'<td {td_l}>{label}</td>'
                  f'<td {td_r}>{fr_html}</td>'
                  f'<td {td_r}>{oi_html}</td>'
-                 f'<td {td_r}>{ls_html}</td>'
+                 f'<td {td_r}>{etf_html}</td>'
                  f'<td {td_r}>{ath_html}</td>'
                  f'<td {td_r}>{vol_html}</td>'
                  f'<td {td_r}>{sig_html}</td>'
@@ -2720,14 +2754,21 @@ def main():
 
         with st.spinner("Loading crypto market data..."):
             import json as _json
-            global_data = fetch_crypto_global()
-            ath_data    = fetch_all_ath()
-            vol_data    = fetch_all_30d_vols()
-            coin_data   = fetch_crypto_health(
+            global_data  = fetch_crypto_global()
+            ath_data     = fetch_all_ath()
+            vol_data     = fetch_all_30d_vols()
+            etf_flow_raw = fetch_etf_netflow()
+            coin_data    = fetch_crypto_health(
                 monitor_tickers,
                 _json.dumps(ath_data, sort_keys=True),
                 _json.dumps(vol_data, sort_keys=True),
             )
+            # Inject ETF netflow into coin_data
+            for holding_ticker, d in coin_data.items():
+                entry = HEALTH_MONITOR_MAP.get(holding_ticker.upper(), {})
+                cg_id = entry.get("coingecko_id")
+                if cg_id:
+                    d["etf_netflow"] = etf_flow_raw.get(cg_id)
 
         # --- Global Banner ---
         fng_val  = global_data.get("fng_value")
@@ -2833,14 +2874,13 @@ def main():
             )
 
             with st.expander("🔧 Debug: raw coin_data", expanded=True):
+                st.write("**ETF Netflow raw:**", {k: v for k, v in etf_flow_raw.items()})
                 for _t, _d in coin_data.items():
                     st.write(
-                        f"**{_t}**: ls_ratio={_d.get('ls_ratio')} | "
+                        f"**{_t}**: etf_netflow={_d.get('etf_netflow')} | "
                         f"ath_change={_d.get('ath_change')} | "
-                        f"bybit_status={_d.get('_bybit_status')} | "
-                        f"bybit_raw={_d.get('_bybit_raw')} | "
-                        f"bybit_items={_d.get('_bybit_items')} | "
-                        f"bybit_error={_d.get('_bybit_error')}"
+                        f"funding={_d.get('funding_rate')} | "
+                        f"oi={_d.get('oi_change')}"
                     )
 
         # --- Insight callouts ---
