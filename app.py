@@ -25,7 +25,7 @@ st.set_page_config(
     page_title="Charlie Vo's Portfolio Tracker",
     page_icon="₿",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="collapsed"
 )
 
 # ─── Custom CSS ─────────────────────────────────────────────────────────────
@@ -63,7 +63,18 @@ html, body, [class*="css"] {
 }
 
 /* Metric cards */
-.metric-row { display: flex; gap: 16px; margin-bottom: 24px; align-items: stretch; }
+.metric-row {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    margin-bottom: 24px;
+}
+@media (max-width: 768px) {
+    .metric-row {
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 8px !important;
+    }
+}
 .metric-card {
     background: #1a1a1a;
     border: 1px solid #333333;
@@ -2136,6 +2147,38 @@ def main():
 
     # ── Header ──
     _btc_svg = '<svg width="36" height="36" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle;margin-right:10px;flex-shrink:0;"><circle cx="16" cy="16" r="16" fill="#f7931a"/><path d="M22.1 14.3c.3-2-1.2-3.1-3.3-3.8l.7-2.7-1.6-.4-.6 2.6-1.3-.3.6-2.6-1.6-.4-.7 2.7-1-.3v-.1l-2.2-.5-.4 1.7s1.2.3 1.2.3c.6.2.8.6.7 1l-.7 2.9v.1L11 17.9c-.1.3-.4.8-1.1.6 0 0-1.2-.3-1.2-.3l-.8 1.8 2.1.5 1.1.3-.7 2.7 1.6.4.7-2.7 1.3.3-.7 2.7 1.6.4.7-2.7c2.7.5 4.8.3 5.6-2.1.7-2-.1-3.1-1.4-3.8.9-.3 1.7-.9 1.9-2.2zm-3.4 4.7c-.5 2-3.8.9-4.9.7l.9-3.4c1.1.3 4.5.8 4 2.7zm.5-4.7c-.5 1.8-3.3.9-4.2.7l.8-3.1c.9.2 3.8.6 3.4 2.4z" fill="white"/></svg>'
+    st.markdown("""
+<style>
+@media (max-width: 768px) {
+    [data-testid="stSidebar"] {
+        transform: translateX(-100%);
+        transition: transform 0.3s ease;
+    }
+    [data-testid="stSidebar"][aria-expanded="true"] {
+        transform: translateX(0);
+    }
+    .main .block-container {
+        padding-left: 1rem !important;
+        padding-right: 1rem !important;
+        max-width: 100% !important;
+    }
+    .metric-card {
+        padding: 16px !important;
+        min-height: 100px !important;
+    }
+    .metric-row {
+        flex-direction: column !important;
+    }
+    .section-title {
+        font-size: 11px !important;
+    }
+    .desktop-only {
+        display: none !important;
+    }
+}
+</style>
+""", unsafe_allow_html=True)
+
     st.markdown(f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Inter:wght@300;400;600&display=swap');
@@ -2170,6 +2213,21 @@ def main():
         <div style="font-family:'Inter',sans-serif;font-weight:400;font-size:11px;color:#555;"><span style="color:#ab47bc;font-weight:600;">AI</span> <span style="color:#888;">Signals</span> · Claude AI</div>
     </div>
 </div>
+""", unsafe_allow_html=True)
+
+    st.markdown("""
+<div style="display:none;" class="mobile-hint">
+    <div style="text-align:center; padding:8px; background:#1a1a1a;
+                border-radius:8px; font-family:'IBM Plex Mono';
+                font-size:11px; color:#666; margin-bottom:12px;">
+        ☰ Tap top-left to open settings
+    </div>
+</div>
+<style>
+@media (max-width: 768px) {
+    .mobile-hint { display: block !important; }
+}
+</style>
 """, unsafe_allow_html=True)
 
     # ── Fetch prices ──
