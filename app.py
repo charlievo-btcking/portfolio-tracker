@@ -361,70 +361,90 @@ def get_gsheet_client():
 
 
 
-def save_portfolio(data):
-    import traceback
-    with open(PORTFOLIO_FILE, "w") as f:
-        json.dump(data, f, indent=2)
+def save_portfolio(data: dict):
+    # Local backup
+    try:
+        with open(PORTFOLIO_FILE, "w") as f:
+            json.dump(data, f, indent=2)
+    except Exception as e:
+        st.warning(f"Local save failed: {e}")
+
     client = get_gsheet_client()
     if client is None:
+        st.warning("No Google Sheets client")
         return
+
     try:
         spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
         sh = client.open_by_key(spreadsheet_id)
+    except Exception as e:
+        st.warning(f"Cannot open spreadsheet: {e}")
+        return
 
-        # ── Delete legacy "portfolio" worksheet if present ──
-        try:
-            old = sh.worksheet("portfolio")
-            sh.del_worksheet(old)
-        except Exception:
-            pass
-
-        # ── Holdings sheet ──
-        try:
-            holdings_sheet = sh.worksheet("holdings")
-        except gspread.exceptions.WorksheetNotFound:
-            holdings_sheet = sh.add_worksheet(title="holdings", rows=1000, cols=15)
-        holding_headers = [
-            "name", "ticker", "type", "qty", "acb_usd",
-            "target_pct", "target_pct_2", "target_pct_3",
-            "fixed_pct", "coingecko_id",
-        ]
-        holding_rows = [holding_headers]
-        for h in data.get("holdings", []):
-            holding_rows.append([
-                h.get("name", ""), h.get("ticker", ""), h.get("type", ""),
-                h.get("qty", 0), h.get("acb_usd", 0),
-                h.get("target_pct", 0), h.get("target_pct_2", 0),
-                h.get("target_pct_3", 0), h.get("fixed_pct", 0),
-                h.get("coingecko_id", ""),
+    # Save holdings
+    try:
+        holdings = data.get("holdings", [])
+        holdings_sheet = sh.worksheet("holdings")
+        headers = ["name", "ticker", "type", "qty", "acb_usd",
+                   "target_pct", "target_pct_2", "target_pct_3",
+                   "fixed_pct", "coingecko_id"]
+        rows = [headers]
+        for h in holdings:
+            rows.append([
+                str(h.get("name", "")),
+                str(h.get("ticker", "")),
+                str(h.get("type", "")),
+                float(h.get("qty", 0)),
+                float(h.get("acb_usd", 0)),
+                float(h.get("target_pct", 0)),
+                float(h.get("target_pct_2", 0)),
+                float(h.get("target_pct_3", 0)),
+                float(h.get("fixed_pct", 0)),
+                str(h.get("coingecko_id", "")),
             ])
         holdings_sheet.clear()
-        holdings_sheet.update(holding_rows)
+        holdings_sheet.update(rows)
+    except Exception as e:
+        st.warning(f"Holdings save failed: {e}")
 
-        # ── Trades sheet ──
-        try:
-            trades_sheet = sh.worksheet("trades")
-        except gspread.exceptions.WorksheetNotFound:
-            trades_sheet = sh.add_worksheet(title="trades", rows=5000, cols=15)
-        trade_headers = [
-            "id", "date", "ticker", "action", "qty",
-            "price_usd", "total_usd", "fees_usd",
-            "emotion", "strategy", "notes", "realized_pnl",
-        ]
+    # Save trades
+    try:
+        trades = data.get("trades", [])
+        trades_sheet = sh.worksheet("trades")
+        trade_headers = ["id", "date", "ticker", "action", "qty",
+                         "price_usd", "total_usd", "fees_usd",
+                         "notes", "emotion", "strategy", "realized_pnl"]
         trade_rows = [trade_headers]
-        for t in data.get("trades", []):
+        for t in trades:
             trade_rows.append([
-                t.get("id", ""), t.get("date", ""), t.get("ticker", ""),
-                t.get("action", ""), t.get("qty", 0), t.get("price_usd", 0),
-                t.get("total_usd", 0), t.get("fees_usd", 0),
-                t.get("emotion", ""), t.get("strategy", ""),
-                t.get("notes", ""), t.get("realized_pnl", ""),
+                str(t.get("id", "")),
+                str(t.get("date", "")),
+                str(t.get("ticker", "")),
+                str(t.get("action", "")),
+                float(t.get("qty", 0)),
+                float(t.get("price_usd", 0)),
+                float(t.get("total_usd", 0)),
+                float(t.get("fees_usd", 0)),
+                str(t.get("notes", "")),
+                str(t.get("emotion", "")),
+                str(t.get("strategy", "")),
+                str(t.get("realized_pnl", "")) if t.get("realized_pnl") is not None else "",
             ])
         trades_sheet.clear()
         trades_sheet.update(trade_rows)
+    except Exception as e:
+        st.warning(f"Trades save failed: {e}")
 
-    except Exception:
-        st.warning(f"Could not save to Google Sheets:\n{traceback.format_exc()}")
+    # Save meta
+    try:
+        meta_sheet = sh.worksheet("meta")
+        meta_sheet.clear()
+        meta_sheet.update([
+            ["usd_cad_rate"],
+            [float(data.get("usd_cad_rate", 1.38))],
+        ])
+    except Exception as e:
+        st.warning(f"Meta save failed: {e}")
 
 # ─── Price fetching ───────────────────────────────────────────────────────────
 @st.cache_data(ttl=60)
