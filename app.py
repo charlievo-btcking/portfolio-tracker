@@ -1928,59 +1928,38 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
     except Exception:
         pass
 
-    # --- Long/Short Ratio: OKX top-trader endpoint ---
+    # --- Long/Short Ratio: OKX ---
     try:
-        url = f"https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio-contract-top-trader?ccy={coin}&period=1H&limit=1"
+        url = f"https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy={coin}&period=1H&limit=1"
         r = requests.get(url, timeout=8)
         data = r.json()
         if data.get("code") == "0" and data.get("data"):
             item = data["data"][0]
-            long_ratio  = float(item[1])
-            short_ratio = float(item[2])
-            if short_ratio > 0:
-                d["ls_ratio"] = round(long_ratio / short_ratio, 2)
+            long_pct  = float(item[1])
+            short_pct = float(item[2])
+            if short_pct > 0:
+                d["ls_ratio"] = long_pct / short_pct
     except Exception:
         pass
-
-    # --- Long/Short fallback: Bitget ---
-    if "ls_ratio" not in d:
-        try:
-            url = f"https://api.bitget.com/api/v2/mix/market/long-short-ratio?symbol={coin}USDT&productType=usdt-futures&period=1h&limit=1"
-            r = requests.get(url, timeout=8)
-            data = r.json()
-            if data.get("code") == "00000" and data.get("data"):
-                item = data["data"][0]
-                long_pct  = float(item.get("longRatio", 0.5))
-                short_pct = float(item.get("shortRatio", 0.5))
-                if short_pct > 0:
-                    d["ls_ratio"] = round(long_pct / short_pct, 2)
-        except Exception:
-            pass
 
     return d
 
 
-@st.cache_data(ttl=3600)
+@st.cache_data(ttl=600)
 def fetch_all_ath() -> dict:
-    """Fetch ATH change % for BTC, ETH, SOL, LINK via CoinGecko batch."""
-    ids = "bitcoin,ethereum,solana,chainlink"
-    result = {}
-    for attempt in range(3):
-        try:
-            url = (f"https://api.coingecko.com/api/v3/coins/markets"
-                   f"?vs_currency=usd&ids={ids}"
-                   f"&order=market_cap_desc&per_page=10&page=1"
-                   f"&sparkline=false&price_change_percentage=24h")
-            r = requests.get(url, timeout=15,
-                             headers={"accept": "application/json"})
-            if r.status_code == 200:
-                for coin in r.json():
-                    result[coin["id"]] = coin.get("ath_change_percentage")
-                break
-            time.sleep(3)
-        except Exception:
-            time.sleep(3)
-    return result
+    """Batch fetch ATH change % for all monitored coins in one CoinGecko call."""
+    ids = ",".join(e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values())
+    try:
+        resp = requests.get(
+            "https://api.coingecko.com/api/v3/coins/markets",
+            params={"vs_currency": "usd", "ids": ids},
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return {}
+        return {coin["id"]: coin.get("ath_change_percentage") for coin in resp.json()}
+    except Exception:
+        return {}
 
 
 @st.cache_data(ttl=3600)
