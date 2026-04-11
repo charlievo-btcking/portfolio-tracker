@@ -2059,10 +2059,10 @@ def fetch_etf_netflow() -> dict:
     import re
 
     pages = {
-        "bitcoin":   "https://farside.co.uk/bitcoin-etf-flow-all-data/",
-        "ethereum":  "https://farside.co.uk/ethereum-etf-flow-all-data/",
-        "solana":    "https://farside.co.uk/?p=1235",
-        "chainlink": "https://farside.co.uk/?p=1235",
+        "bitcoin":  "https://farside.co.uk/bitcoin-etf-flow-all-data/",
+        "ethereum": "https://farside.co.uk/ethereum-etf-flow-all-data/",
+        "solana":   "https://farside.co.uk/sol/",
+        # chainlink ETF too new — no Farside page yet, skip
     }
     headers = {
         "User-Agent": (
@@ -2074,15 +2074,11 @@ def fetch_etf_netflow() -> dict:
         "Accept-Language": "en-US,en;q=0.9",
     }
     result = {}
+    result["chainlink"] = None  # no Farside page yet
 
     for cg_id, url in pages.items():
         try:
             resp = requests.get(url, headers=headers, timeout=12)
-            result[f"_status_{cg_id}"] = resp.status_code
-            if cg_id in ("solana", "chainlink"):
-                result[f"_raw_{cg_id}"] = resp.text[:1000]
-            else:
-                result[f"_raw_{cg_id}"] = resp.text[:200]
 
             if resp.status_code != 200:
                 result[cg_id] = None
@@ -2109,8 +2105,7 @@ def fetch_etf_netflow() -> dict:
 
             result[cg_id] = last_total  # already in millions on Farside
 
-        except Exception as e:
-            result[f"_error_{cg_id}"] = str(e)[:150]
+        except Exception:
             result[cg_id] = None
 
         time.sleep(0.8)
@@ -2901,19 +2896,12 @@ def main():
             components.html(generate_crypto_health_table(coin_data, fng_val, btc_dom),
                             height=table_height, scrolling=True)
             st.caption(
-                f"📡 Source: Binance Futures API + yfinance · "
+                f"📡 Funding/OI: Bitget + OKX · "
+                f"ATH/Vol: CoinGecko + yfinance · "
+                f"ETF Flow: Farside Investors · "
                 f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
-                f"Vol & ATH refresh every 60 min"
+                f"ETF Flow refreshes every 60 min"
             )
-
-            with st.expander("🔧 Debug: ETF Netflow", expanded=True):
-                for cg_id in ["bitcoin", "ethereum", "solana", "chainlink"]:
-                    st.write(
-                        f"**{cg_id}**: "
-                        f"status={etf_flow_raw.get(f'_status_{cg_id}')} | "
-                        f"value={etf_flow_raw.get(cg_id)} | "
-                        f"raw={str(etf_flow_raw.get(f'_raw_{cg_id}', ''))[:200]}"
-                    )
 
         # --- Insight callouts ---
         if fng_val is not None and fng_val > 75:
