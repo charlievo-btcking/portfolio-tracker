@@ -1952,38 +1952,111 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
     except Exception:
         pass
 
-    # --- Long/Short Ratio: OKX ---
+    # --- Long/Short Ratio: Binance Futures (primary, no geo-block) ---
     try:
-        url = f"https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy={coin}&period=1H&limit=1"
+        url = (f"https://fapi.binance.com/futures/data/globalLongShortAccountRatio"
+               f"?symbol={symbol}&period=1h&limit=1")
         r = requests.get(url, timeout=8)
-        data = r.json()
-        if data.get("code") == "0" and data.get("data"):
-            item = data["data"][0]
-            long_pct  = float(item[1])
-            short_pct = float(item[2])
-            if short_pct > 0:
-                d["ls_ratio"] = long_pct / short_pct
+        if r.status_code == 200:
+            items = r.json()
+            if items and isinstance(items, list):
+                ratio = float(items[0].get("longShortRatio", 0))
+                if ratio > 0:
+                    d["ls_ratio"] = ratio
     except Exception:
         pass
+
+    # --- Long/Short Ratio fallback: Bitget ---
+    if "ls_ratio" not in d:
+        try:
+            url = (f"https://api.bitget.com/api/v2/mix/market/account-long-short-ratio"
+                   f"?symbol={coin}USDT&productType=usdt-futures&period=1H&limit=1")
+            r = requests.get(url, timeout=8)
+            data = r.json()
+            if data.get("code") == "00000" and data.get("data"):
+                item = data["data"][0]
+                long_r  = float(item.get("longRatio", 0))
+                short_r = float(item.get("shortRatio", 0))
+                if short_r > 0:
+                    d["ls_ratio"] = long_r / short_r
+        except Exception:
+            pass
+
+    # --- Long/Short Ratio fallback 2: OKX (geo-restricted, last resort) ---
+    if "ls_ratio" not in d:
+        try:
+            url = (f"https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio"
+                   f"?ccy={coin}&period=1H&limit=1")
+            r = requests.get(url, timeout=8)
+            data = r.json()
+            if data.get("code") == "0" and data.get("data"):
+                item = data["data"][0]
+                long_r  = float(item[1])
+                short_r = float(item[2])
+                if short_r > 0:
+                    d["ls_ratio"] = long_r / short_r
+        except Exception:
+            pass
 
     return d
 
 
 @st.cache_data(ttl=600)
 def fetch_all_ath() -> dict:
-    """Batch fetch ATH change % for all monitored coins in one CoinGecko call."""
+    """
+    Batch-fetch ATH change % for all monitored coins.
+    Falls back to per-coin fetches if batch returns 429 or missing values.
+    """
     ids = ",".join(e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values())
+    result = {}
+
+    # --- Attempt 1: batch call ---
     try:
         resp = requests.get(
             "https://api.coingecko.com/api/v3/coins/markets",
-            params={"vs_currency": "usd", "ids": ids},
-            timeout=10,
+            params={
+                "vs_currency": "usd",
+                "ids": ids,
+                "per_page": 20,
+                "sparkline": "false",
+            },
+            timeout=12,
         )
-        if resp.status_code != 200:
-            return {}
-        return {coin["id"]: coin.get("ath_change_percentage") for coin in resp.json()}
+        if resp.status_code == 200:
+            for coin in resp.json():
+                result[coin["id"]] = coin.get("ath_change_percentage")
+            all_ids = [e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values()]
+            if all(result.get(cg_id) is not None for cg_id in all_ids):
+                return result
     except Exception:
-        return {}
+        pass
+
+    # --- Attempt 2: per-coin fallback using /coins/{id} ---
+    all_ids = [e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values()]
+    for cg_id in all_ids:
+        if result.get(cg_id) is not None:
+            continue
+        try:
+            resp = requests.get(
+                f"https://api.coingecko.com/api/v3/coins/{cg_id}",
+                params={
+                    "localization": "false",
+                    "tickers": "false",
+                    "market_data": "true",
+                    "community_data": "false",
+                    "developer_data": "false",
+                },
+                timeout=12,
+            )
+            if resp.status_code == 200:
+                market_data = resp.json().get("market_data", {})
+                ath_change = market_data.get("ath_change_percentage", {}).get("usd")
+                result[cg_id] = ath_change
+        except Exception:
+            result.setdefault(cg_id, None)
+        time.sleep(1.5)  # respect CoinGecko free tier rate limit
+
+    return result
 
 
 @st.cache_data(ttl=3600)
@@ -2769,6 +2842,25 @@ def main():
                 f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
                 f"Vol & ATH refresh every 60 min"
             )
+
+            # Debug panel — local only
+            try:
+                _ = st.secrets["sheets"]["spreadsheet_id"]
+                _is_cloud = True
+            except Exception:
+                _is_cloud = False
+
+            if not _is_cloud:
+                with st.expander("🔧 Debug: Raw API data (local only)", expanded=False):
+                    for _ticker, _d in coin_data.items():
+                        st.write(
+                            f"**{_ticker}** | "
+                            f"funding_rate={_d.get('funding_rate')} | "
+                            f"oi_change={_d.get('oi_change')} | "
+                            f"ls_ratio={_d.get('ls_ratio')} | "
+                            f"ath_change={_d.get('ath_change')} | "
+                            f"vol_30d={_d.get('vol_30d')}"
+                        )
 
         # --- Insight callouts ---
         if fng_val is not None and fng_val > 75:
