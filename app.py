@@ -2367,7 +2367,6 @@ def main():
             '<col style="width:100px">'   # Qty
             '<col style="width:130px">'   # Price (USD)
             '<col style="width:130px">'   # Total (USD)
-            '<col style="width:150px">'   # Emotion
             '<col style="width:120px">'   # Strategy
             '</colgroup>'
         )
@@ -2386,7 +2385,6 @@ def main():
             f'<th style="{TH} text-align:right;">Qty</th>'
             f'<th style="{TH} text-align:right;">Price (USD)</th>'
             f'<th style="{TH} text-align:right;">Total (USD)</th>'
-            f'<th style="{TH} text-align:left;">Emotion</th>'
             f'<th style="{TH} text-align:left;">Strategy</th>'
             '</tr></thead></table></div>'
         )
@@ -2401,7 +2399,6 @@ def main():
             else:
                 action_html = '<span style="background:#ffe0d4;color:#cc3300;padding:2px 8px;border-radius:4px;font-weight:600;">SELL</span>'
 
-            emotion_txt = EMOTION_MAP.get(t.get("emotion", "neutral"), t.get("emotion", ""))
             strat = t.get("strategy", "other")
             strat_color = STRATEGY_COLOR.get(strat, "#888888")
             strat_html = f'<span style="color:{strat_color};">{strat}</span>'
@@ -2417,7 +2414,6 @@ def main():
                 f'<td style="{TD} text-align:right;">{t["qty"]:.4f}</td>'
                 f'<td style="{TD} text-align:right;">${t["price_usd"]:,.4f}</td>'
                 f'<td style="{TD} text-align:right;">${t["total_usd"]:,.2f}</td>'
-                f'<td style="{TD} text-align:left;">{emotion_txt}</td>'
                 f'<td style="{TD} text-align:left;">{strat_html}</td>'
                 f'</tr></tbody></table></div>'
             )
