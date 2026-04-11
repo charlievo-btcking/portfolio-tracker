@@ -2090,6 +2090,19 @@ def main():
         st.cache_data.clear()
     portfolio = load_portfolio()
 
+    # One-time sync to populate Google Sheets if empty
+    client = get_gsheet_client()
+    if client:
+        try:
+            spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
+            sh = client.open_by_key(spreadsheet_id)
+            holdings_sheet = sh.worksheet("holdings")
+            existing = holdings_sheet.get_all_records()
+            if not existing:  # only sync if empty
+                save_portfolio(portfolio)
+        except:
+            pass
+
     # ── Header ──
     _btc_svg = '<svg width="36" height="36" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle;margin-right:10px;flex-shrink:0;"><circle cx="16" cy="16" r="16" fill="#f7931a"/><path d="M22.1 14.3c.3-2-1.2-3.1-3.3-3.8l.7-2.7-1.6-.4-.6 2.6-1.3-.3.6-2.6-1.6-.4-.7 2.7-1-.3v-.1l-2.2-.5-.4 1.7s1.2.3 1.2.3c.6.2.8.6.7 1l-.7 2.9v.1L11 17.9c-.1.3-.4.8-1.1.6 0 0-1.2-.3-1.2-.3l-.8 1.8 2.1.5 1.1.3-.7 2.7 1.6.4.7-2.7 1.3.3-.7 2.7 1.6.4.7-2.7c2.7.5 4.8.3 5.6-2.1.7-2-.1-3.1-1.4-3.8.9-.3 1.7-.9 1.9-2.2zm-3.4 4.7c-.5 2-3.8.9-4.9.7l.9-3.4c1.1.3 4.5.8 4 2.7zm.5-4.7c-.5 1.8-3.3.9-4.2.7l.8-3.1c.9.2 3.8.6 3.4 2.4z" fill="white"/></svg>'
     st.markdown(f"""
