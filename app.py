@@ -1244,7 +1244,7 @@ def generate_holdings_table(display_df, df):
     html = (
         "<style>"
         "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=IBM+Plex+Mono:wght@400;600;700&display=swap');"
-        ".holdings-row:hover td { background: #1a1a1a !important; }"
+        ".holdings-row:hover td:not(.target-hit) { background: #1a1a1a !important; }"
         "</style>"
         '<div class="holdings-table" style="width:100%;overflow:visible;">'
         '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:12px;">'
@@ -1337,7 +1337,8 @@ def generate_holdings_table(display_df, df):
                             "color:#333333;"), label
                 elif gain_pct >= target:
                     return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
-                            "background:rgba(0,212,170,0.18);color:#00d4aa;font-weight:700;"), f"✓ {label}"
+                            "background:rgba(0,212,170,0.18) !important;color:#00d4aa !important;"
+                            "font-weight:700;"), label
                 else:
                     return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
                             "color:#555555;"), label
