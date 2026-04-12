@@ -2594,6 +2594,55 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
     return html
 
 
+@st.cache_data(ttl=60)
+def test_ls_apis(coin: str = "BTC") -> dict:
+    """Test all L/S ratio endpoints and return raw results."""
+    results = {}
+    symbol = f"{coin}USDT"
+
+    # Test 1: Binance Futures
+    try:
+        url = f"https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol={symbol}&period=1h&limit=1"
+        r = requests.get(url, timeout=8)
+        results["binance"] = {"status": r.status_code, "data": r.text[:200]}
+    except Exception as e:
+        results["binance"] = {"status": "error", "data": str(e)[:100]}
+
+    # Test 2: Bybit
+    try:
+        url = f"https://api.bybit.com/v5/market/account-ratio?category=linear&symbol={symbol}&period=1h&limit=1"
+        r = requests.get(url, timeout=8)
+        results["bybit"] = {"status": r.status_code, "data": r.text[:200]}
+    except Exception as e:
+        results["bybit"] = {"status": "error", "data": str(e)[:100]}
+
+    # Test 3: Bitget
+    try:
+        url = f"https://api.bitget.com/api/v2/mix/market/account-long-short-ratio?symbol={symbol}&productType=usdt-futures&period=1H&limit=1"
+        r = requests.get(url, timeout=8)
+        results["bitget"] = {"status": r.status_code, "data": r.text[:200]}
+    except Exception as e:
+        results["bitget"] = {"status": "error", "data": str(e)[:100]}
+
+    # Test 4: OKX
+    try:
+        url = f"https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy={coin}&period=1H&limit=1"
+        r = requests.get(url, timeout=8)
+        results["okx"] = {"status": r.status_code, "data": r.text[:200]}
+    except Exception as e:
+        results["okx"] = {"status": "error", "data": str(e)[:100]}
+
+    # Test 5: CoinGlass (public)
+    try:
+        url = f"https://open-api.coinglass.com/public/v2/indicator/long_short?symbol={coin}&interval=1h&limit=1"
+        r = requests.get(url, timeout=8)
+        results["coinglass"] = {"status": r.status_code, "data": r.text[:200]}
+    except Exception as e:
+        results["coinglass"] = {"status": "error", "data": str(e)[:100]}
+
+    return results
+
+
 # ─── Main App ─────────────────────────────────────────────────────────────────
 def main():
     if st.session_state.get("portfolio_dirty"):
@@ -3205,6 +3254,17 @@ def main():
                 f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
                 f"ETF Flow refreshes every 60 min"
             )
+            with st.expander("🔧 Debug: Long/Short API Test (BTC)", expanded=True):
+                ls_test = test_ls_apis("BTC")
+                for api_name, result in ls_test.items():
+                    status = result["status"]
+                    color = "green" if status == 200 else "red"
+                    st.markdown(
+                        f"**{api_name}**: "
+                        f"<span style='color:{color}'>status={status}</span> | "
+                        f"`{result['data']}`",
+                        unsafe_allow_html=True
+                    )
 
 
         # --- Insight callouts ---
