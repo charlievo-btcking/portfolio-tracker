@@ -2181,7 +2181,7 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
         except Exception:
             pass
 
-    # Fallback: OKX (BTC and ETH only)
+    # Fallback: OKX (handles fraction format for BTC/ETH and ratio format for LINK/SOL)
     if "ls_ratio" not in d:
         try:
             url = (f"https://www.okx.com/api/v5/rubik/stat/contracts/"
@@ -2190,13 +2190,23 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
             if r.status_code == 200:
                 data = r.json()
                 if data.get("code") == "0" and data.get("data"):
-                    item = data["data"][0]  # [timestamp, longRatio]
-                    long_ratio  = float(item[1])
-                    short_ratio = 1.0 - long_ratio
-                    if short_ratio > 0:
-                        d["ls_ratio"]  = round(long_ratio / short_ratio, 3)
-                        d["long_pct"]  = round(long_ratio * 100, 1)
-                        d["short_pct"] = round(short_ratio * 100, 1)
+                    item = data["data"][0]  # [timestamp, value]
+                    raw_val = float(item[1])
+                    # OKX returns two formats:
+                    # - BTC/ETH: fraction 0-1 (e.g. 0.85 = 85% long)
+                    # - LINK/SOL: direct ratio (e.g. 2.11 = longs/shorts)
+                    if raw_val <= 1.0:
+                        long_ratio  = raw_val
+                        short_ratio = 1.0 - long_ratio
+                        if short_ratio > 0:
+                            d["ls_ratio"]  = round(long_ratio / short_ratio, 3)
+                            d["long_pct"]  = round(long_ratio * 100, 1)
+                            d["short_pct"] = round(short_ratio * 100, 1)
+                    else:
+                        d["ls_ratio"]  = round(raw_val, 3)
+                        long_pct       = round(raw_val / (1 + raw_val) * 100, 1)
+                        d["long_pct"]  = long_pct
+                        d["short_pct"] = round(100 - long_pct, 1)
         except Exception:
             pass
 
@@ -3252,40 +3262,6 @@ def main():
                 f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
                 f"ETF Flow refreshes every 60 min"
             )
-            with st.expander("🔧 Debug: L/S APIs for LINK & SOL", expanded=True):
-                for test_coin in ["LINK", "SOL"]:
-                    st.write(f"**── {test_coin} ──**")
-                    symbol = f"{test_coin}USDT"
-                    try:
-                        url = (f"https://www.okx.com/api/v5/rubik/stat/contracts/"
-                               f"long-short-account-ratio?ccy={test_coin}&period=1H&limit=1")
-                        r = requests.get(url, timeout=8)
-                        st.write(f"OKX: status={r.status_code} | {r.text[:150]}")
-                    except Exception as e:
-                        st.write(f"OKX: error={e}")
-                    try:
-                        url = (f"https://api.bybit.com/v5/market/account-ratio"
-                               f"?category=linear&symbol={symbol}&period=1h&limit=1")
-                        r = requests.get(url, timeout=8)
-                        st.write(f"Bybit: status={r.status_code} | {r.text[:150]}")
-                    except Exception as e:
-                        st.write(f"Bybit: error={e}")
-                    try:
-                        url = (f"https://api.bitget.com/api/v2/mix/market/"
-                               f"account-long-short-ratio?symbol={symbol}"
-                               f"&productType=usdt-futures&period=1H&limit=1")
-                        r = requests.get(url, timeout=8)
-                        st.write(f"Bitget: status={r.status_code} | {r.text[:150]}")
-                    except Exception as e:
-                        st.write(f"Bitget: error={e}")
-                    try:
-                        url = (f"https://api.gateio.ws/api/v4/futures/usdt/"
-                               f"contracts/{symbol}/long_short_ratio?interval=1h&limit=1")
-                        r = requests.get(url, timeout=8)
-                        st.write(f"Gate.io: status={r.status_code} | {r.text[:150]}")
-                    except Exception as e:
-                        st.write(f"Gate.io: error={e}")
-
         # --- Insight callouts ---
         if fng_val is not None and fng_val > 80:
             st.warning("🤑 Extreme Greed — high risk of correction, consider reducing")
