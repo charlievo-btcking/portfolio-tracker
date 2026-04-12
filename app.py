@@ -3252,9 +3252,13 @@ def main():
         # --- Per-Coin Health Table ---
         if coin_data:
             n_rows = len(coin_data)
-            table_height = max(180, 60 + n_rows * 50)
-            components.html(generate_crypto_health_table(coin_data, fng_val, btc_dom),
-                            height=table_height, scrolling=True)
+            # Each row ~64px, header ~80px, legend ~40px, buffer 20px
+            table_height = 80 + (n_rows * 64) + 40 + 20
+            components.html(
+                generate_crypto_health_table(coin_data, fng_val, btc_dom),
+                height=table_height,
+                scrolling=False,
+            )
             st.caption(
                 f"📡 Funding/OI: Bitget + OKX · "
                 f"ATH/Vol: CoinGecko + yfinance · "
