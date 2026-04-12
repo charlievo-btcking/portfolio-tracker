@@ -371,6 +371,15 @@ def load_from_gsheet() -> dict | None:
     except Exception:
         return None
 
+    def _safe_float(val, default=0.0):
+        """Parse value from GSheet safely — handles int/float/string."""
+        if val is None or val == "":
+            return default
+        try:
+            return float(str(val).strip().replace(",", ""))
+        except (ValueError, TypeError):
+            return default
+
     data = {"holdings": [], "trades": [], "usd_cad_rate": 1.38}
 
     # --- Load holdings ---
@@ -382,15 +391,15 @@ def load_from_gsheet() -> dict | None:
             if not r.get("ticker"):
                 continue
             holding = {
-                "name":         str(r.get("name", r.get("ticker", ""))),
-                "ticker":       str(r.get("ticker", "")),
-                "type":         str(r.get("type", "crypto")),
-                "qty":          float(r.get("qty", 0)),
-                "acb_usd":      float(r.get("acb_usd", 0)),
-                "target_pct":   float(r.get("target_pct", 0)),
-                "target_pct_2": float(r.get("target_pct_2", 0)),
-                "target_pct_3": float(r.get("target_pct_3", 0)),
-                "fixed_pct":    float(r.get("fixed_pct", 0)),
+                "name":         str(r.get("name", r.get("ticker", ""))).strip(),
+                "ticker":       str(r.get("ticker", "")).strip().upper(),
+                "type":         str(r.get("type", "crypto")).strip(),
+                "qty":          _safe_float(r.get("qty"), 0.0),
+                "acb_usd":      _safe_float(r.get("acb_usd"), 0.0),
+                "target_pct":   _safe_float(r.get("target_pct"), 0.0),
+                "target_pct_2": _safe_float(r.get("target_pct_2"), 0.0),
+                "target_pct_3": _safe_float(r.get("target_pct_3"), 0.0),
+                "fixed_pct":    _safe_float(r.get("fixed_pct"), 0.0),
             }
             cg_id = str(r.get("coingecko_id", "")).strip()
             if cg_id:
@@ -545,7 +554,7 @@ def save_portfolio(data: dict):
             str(h.get("ticker", "")),
             str(h.get("type", "")),
             float(h.get("qty", 0)),
-            float(h.get("acb_usd", 0)),
+            str(float(h.get("acb_usd", 0))),
             float(h.get("target_pct", 0)),
             float(h.get("target_pct_2", 0)),
             float(h.get("target_pct_3", 0)),
@@ -1316,20 +1325,29 @@ def generate_holdings_table(display_df, df):
             )
 
             # Drift color
-            drift_color = "#00d4aa" if drift_pct > 0 else ("#ff6b35" if drift_pct < 0 else "#555555")
+            drift_color = (
+                ("#00d4aa" if drift_pct > 0 else "#ff6b35")
+                if o["fixed_pct"] > 0 else "#444444"
+            )
 
             # Target cell styles (P&L thresholds — highlight when gain_pct reaches target)
-            def _t(target):
+            def _t(target, label):
                 if target <= 0:
-                    return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#333333;"
+                    return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
+                            "color:#333333;"), label
                 elif gain_pct >= target:
                     return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
-                            "background:rgba(0,212,170,0.18);color:#00d4aa;font-weight:700;")
-                elif gain_pct >= target * 0.8:
+                            "background:rgba(0,212,170,0.18);color:#00d4aa;font-weight:700;"), f"✓ {label}"
+                elif gain_pct > 0 and gain_pct >= target * 0.8:
                     return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
-                            "background:rgba(247,147,26,0.15);color:#f7931a;font-weight:600;")
+                            "background:rgba(247,147,26,0.15);color:#f7931a;font-weight:600;"), label
                 else:
-                    return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#555555;"
+                    return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
+                            "color:#555555;"), label
+
+            t1_style, t1_label = _t(target1, row["Target % 1"])
+            t2_style, t2_label = _t(target2, row["Target % 2"])
+            t3_style, t3_label = _t(target3, row["Target % 3"])
 
             row_bg = "#111111" if row_index % 2 == 0 else "#161616"
             html += (
@@ -1344,9 +1362,9 @@ def generate_holdings_table(display_df, df):
                 f'{bar_cell}'
                 f'<td style="{TD}">{row["Fixed %"]}</td>'
                 f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:{drift_color};font-weight:600;">{row["Drift"]}</td>'
-                f'<td style="{_t(target1)}">{row["Target % 1"]}</td>'
-                f'<td style="{_t(target2)}">{row["Target % 2"]}</td>'
-                f'<td style="{_t(target3)}">{row["Target % 3"]}</td>'
+                f'<td style="{t1_style}">{t1_label}</td>'
+                f'<td style="{t2_style}">{t2_label}</td>'
+                f'<td style="{t3_style}">{t3_label}</td>'
                 f'</tr>'
             )
         row_index += 1
@@ -2526,6 +2544,9 @@ def main():
         st.session_state["_force_reload"] = False
         st.session_state.pop("portfolio_cache", None)
         st.cache_data.clear()
+    # Always force-load from GSheet on first run of new session
+    if "portfolio_cache" not in st.session_state:
+        st.session_state["_gsheet_reload"] = True
     portfolio = load_portfolio()
 
     # ── Header ──
@@ -2722,20 +2743,33 @@ def main():
     for _, row in df.iterrows():
         gain_sign = "+" if row["gain_usd"] >= 0 else ""
         _p = row['price_usd']
-        _price_fmt = f"${_p:,.4f}" if _p < 1.0 else f"${_p:,.2f}"
         _q = row['qty']
-        _qty_fmt = f"{_q:.4f}" if _q < 10 else f"{_q:.2f}"
+        if row['type'] == 'cash':
+            _qty_fmt = "—"
+        elif _q == int(_q) and _q >= 1:
+            _qty_fmt = f"{int(_q):,}"
+        elif _q < 10:
+            _qty_fmt = f"{_q:.4f}"
+        else:
+            _qty_fmt = f"{_q:.2f}"
         display_rows.append({
             "Asset":        row["ticker"],
             "Qty":          _qty_fmt,
-            "Price (USD)":  _price_fmt,
+            "Price (USD)":  (
+                "—" if row['type'] == 'cash'
+                else f"${_p:,.4f}" if _p < 1.0
+                else f"${_p:,.2f}"
+            ),
             "AVG Price (USD)": f"${row['acb_usd']:,.4f}" if row['acb_usd'] < 1.0 else f"${row['acb_usd']:,.2f}",
             "Value (USD)":  f"${row['value_usd']:,.2f}",
             "Value (CAD)":  f"CA${row['value_cad']:,.2f}",
             "P&L (USD)":    f"{gain_sign}${row['gain_usd']:,.2f}  ({gain_sign}{row['gain_pct']:.1f}%)",
             "Actual %":     f"{row['alloc_pct']:.1f}%",
             "Fixed %":      f"{row['fixed_pct']:.1f}%",
-            "Drift":        f"{'+' if row['drift_pct']>=0 else ''}{row['drift_pct']:.1f}%",
+            "Drift":        (
+                f"{'+' if row['drift_pct'] >= 0 else ''}{row['drift_pct']:.1f}%"
+                if row['fixed_pct'] > 0 else "—"
+            ),
             "Target % 1":   f"{row['target_pct']:.1f}%",
             "Target % 2":   f"{row.get('target_pct_2', 0):.1f}%",
             "Target % 3":   f"{row.get('target_pct_3', 0):.1f}%",
