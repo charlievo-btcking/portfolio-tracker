@@ -2162,38 +2162,22 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
     except Exception:
         pass
 
-    # --- Long/Short Ratio: Bybit public API ---
+    # --- Long/Short Ratio: OKX (confirmed working on Streamlit Cloud) ---
+    # Response format: [["timestamp_ms", "longRatio"], ...]
+    # longRatio is a fraction (0-1), shortRatio = 1 - longRatio
     if "ls_ratio" not in d:
         try:
-            url = (f"https://api.bybit.com/v5/market/account-ratio"
-                   f"?category=linear&symbol={coin}USDT&period=1h&limit=1")
-            r = requests.get(url, timeout=10)
-            d["_bybit_status"] = r.status_code
-            d["_bybit_raw"] = r.text[:300]
-            if r.status_code == 200:
-                items = r.json().get("result", {}).get("list", [])
-                d["_bybit_items"] = str(items)[:200]
-                if items:
-                    buy_ratio  = float(items[0].get("buyRatio", 0))
-                    sell_ratio = float(items[0].get("sellRatio", 0))
-                    if sell_ratio > 0:
-                        d["ls_ratio"] = round(buy_ratio / sell_ratio, 3)
-        except Exception as e:
-            d["_bybit_error"] = str(e)[:100]
-
-    # --- Long/Short Ratio fallback: Bybit taker buy/sell volume ratio ---
-    if "ls_ratio" not in d:
-        try:
-            url = (f"https://api.bybit.com/v5/market/tickers"
-                   f"?category=linear&symbol={coin}USDT")
+            url = (f"https://www.okx.com/api/v5/rubik/stat/contracts/"
+                   f"long-short-account-ratio?ccy={coin}&period=1H&limit=1")
             r = requests.get(url, timeout=10)
             if r.status_code == 200:
-                items = r.json().get("result", {}).get("list", [])
-                if items:
-                    bid_sz = float(items[0].get("bid1Size", 0))
-                    ask_sz = float(items[0].get("ask1Size", 0))
-                    if ask_sz > 0 and bid_sz > 0:
-                        d["ls_ratio"] = round(bid_sz / ask_sz, 3)
+                data = r.json()
+                if data.get("code") == "0" and data.get("data"):
+                    item = data["data"][0]  # ["timestamp_ms", "longRatio"]
+                    long_ratio = float(item[1])
+                    short_ratio = 1.0 - long_ratio
+                    if short_ratio > 0:
+                        d["ls_ratio"] = round(long_ratio / short_ratio, 3)
         except Exception:
             pass
 
@@ -2401,6 +2385,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         ("Asset",        ""),
         ("Funding Rate", "Perp rate/8h"),
         ("OI Change",    "24h OI delta"),
+        ("Long/Short",   "L/S account ratio"),
         ("ETF Netflow",  "Daily USD flow (M)"),
         ("From ATH",     "vs All-Time High"),
         ("30d Vol",      "Annualised vol"),
@@ -2462,6 +2447,23 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         else:
             oi_html = NA
 
+        # Long/Short ratio
+        ls = d.get("ls_ratio")
+        if ls is not None:
+            long_pct  = ls / (1 + ls) * 100
+            short_pct = 100 - long_pct
+            if ls > 2.0:
+                lbg, lfg = "#ffe0d4", "#cc3300"   # very crowded longs = bearish
+            elif ls > 1.3:
+                lbg, lfg = "#fff8cc", "#8a6d00"   # slightly long-heavy = neutral
+            elif ls >= 0.8:
+                lbg, lfg = "#e8f0ff", "#2255cc"   # balanced
+            else:
+                lbg, lfg = "#d4f5ee", "#007a5e"   # shorts dominant = contrarian bullish
+            ls_html = _health_badge(f"{long_pct:.0f}% L / {short_pct:.0f}% S", lbg, lfg)
+        else:
+            ls_html = NA
+
         # ETF Netflow
         if etf_flow is not None:
             if etf_flow > 50:     efg, ebg = "#007a5e", "#d4f5ee"
@@ -2495,6 +2497,8 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         action = None
         reason = ""
 
+        ls = d.get("ls_ratio")
+
         reduce_signals = 0
         if fr is not None and fr > 0.01:
             reduce_signals += 2
@@ -2505,6 +2509,10 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         if etf_flow is not None and etf_flow < -50:
             reduce_signals += 1
         if fng_val is not None and fng_val > 80:
+            reduce_signals += 1
+        if ls is not None and ls > 2.5:
+            reduce_signals += 2
+        if ls is not None and ls > 1.8:
             reduce_signals += 1
 
         acc_signals = 0
@@ -2518,6 +2526,8 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
             acc_signals += 1
         if oi_chg is not None and oi_chg > 5:
             acc_signals += 1
+        if ls is not None and ls < 0.7:
+            acc_signals += 2
 
         watch_signals = 0
         if ath is not None and -30 < ath < -10:
@@ -2576,6 +2586,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
                  f'<td {td_l}>{label}</td>'
                  f'<td {td_r}>{fr_html}</td>'
                  f'<td {td_r}>{oi_html}</td>'
+                 f'<td {td_r}>{ls_html}</td>'
                  f'<td {td_r}>{etf_html}</td>'
                  f'<td {td_r}>{ath_html}</td>'
                  f'<td {td_r}>{vol_html}</td>'
@@ -2592,55 +2603,6 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
              '<span style="background:#ffe0d4;color:#cc3300;padding:1px 5px;border-radius:2px;font-weight:600;">REDUCE</span>'
              '</div>')
     return html
-
-
-@st.cache_data(ttl=60)
-def test_ls_apis(coin: str = "BTC") -> dict:
-    """Test all L/S ratio endpoints and return raw results."""
-    results = {}
-    symbol = f"{coin}USDT"
-
-    # Test 1: Binance Futures
-    try:
-        url = f"https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol={symbol}&period=1h&limit=1"
-        r = requests.get(url, timeout=8)
-        results["binance"] = {"status": r.status_code, "data": r.text[:200]}
-    except Exception as e:
-        results["binance"] = {"status": "error", "data": str(e)[:100]}
-
-    # Test 2: Bybit
-    try:
-        url = f"https://api.bybit.com/v5/market/account-ratio?category=linear&symbol={symbol}&period=1h&limit=1"
-        r = requests.get(url, timeout=8)
-        results["bybit"] = {"status": r.status_code, "data": r.text[:200]}
-    except Exception as e:
-        results["bybit"] = {"status": "error", "data": str(e)[:100]}
-
-    # Test 3: Bitget
-    try:
-        url = f"https://api.bitget.com/api/v2/mix/market/account-long-short-ratio?symbol={symbol}&productType=usdt-futures&period=1H&limit=1"
-        r = requests.get(url, timeout=8)
-        results["bitget"] = {"status": r.status_code, "data": r.text[:200]}
-    except Exception as e:
-        results["bitget"] = {"status": "error", "data": str(e)[:100]}
-
-    # Test 4: OKX
-    try:
-        url = f"https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy={coin}&period=1H&limit=1"
-        r = requests.get(url, timeout=8)
-        results["okx"] = {"status": r.status_code, "data": r.text[:200]}
-    except Exception as e:
-        results["okx"] = {"status": "error", "data": str(e)[:100]}
-
-    # Test 5: CoinGlass (public)
-    try:
-        url = f"https://open-api.coinglass.com/public/v2/indicator/long_short?symbol={coin}&interval=1h&limit=1"
-        r = requests.get(url, timeout=8)
-        results["coinglass"] = {"status": r.status_code, "data": r.text[:200]}
-    except Exception as e:
-        results["coinglass"] = {"status": "error", "data": str(e)[:100]}
-
-    return results
 
 
 # ─── Main App ─────────────────────────────────────────────────────────────────
@@ -3254,18 +3216,6 @@ def main():
                 f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
                 f"ETF Flow refreshes every 60 min"
             )
-            with st.expander("🔧 Debug: Long/Short API Test (BTC)", expanded=True):
-                ls_test = test_ls_apis("BTC")
-                for api_name, result in ls_test.items():
-                    status = result["status"]
-                    color = "green" if status == 200 else "red"
-                    st.markdown(
-                        f"**{api_name}**: "
-                        f"<span style='color:{color}'>status={status}</span> | "
-                        f"`{result['data']}`",
-                        unsafe_allow_html=True
-                    )
-
 
         # --- Insight callouts ---
         if fng_val is not None and fng_val > 80:
