@@ -2511,93 +2511,111 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         else:
             vol_html = NA
 
-        # ── Action Recommendation ──
-        action = None
-        reason = ""
-
+        # ── Action Recommendation (balanced short + mid term) ──
         ls = d.get("ls_ratio")
 
-        reduce_signals = 0
-        if fr is not None and fr > 0.01:
-            reduce_signals += 2
-        if fr is not None and fr > 0.005:
-            reduce_signals += 1
-        if oi_chg is not None and oi_chg < -5:
-            reduce_signals += 1
-        if etf_flow is not None and etf_flow < -50:
-            reduce_signals += 1
-        if fng_val is not None and fng_val > 80:
-            reduce_signals += 1
-        if ls is not None and ls > 2.5:
-            reduce_signals += 2
-        if ls is not None and ls > 1.8:
-            reduce_signals += 1
+        score = 0
+        reasons_bull = []
+        reasons_bear = []
 
-        acc_signals = 0
-        if ath is not None and ath < -70:
-            acc_signals += 2
-        if fr is not None and fr < -0.002:
-            acc_signals += 2
-        if etf_flow is not None and etf_flow > 50:
-            acc_signals += 1
-        if fng_val is not None and fng_val < 20:
-            acc_signals += 1
-        if oi_chg is not None and oi_chg > 5:
-            acc_signals += 1
-        if ls is not None and ls < 0.7:
-            acc_signals += 2
+        # --- Macro context ---
+        if fng_val is not None:
+            if fng_val <= 20:
+                score += 2; reasons_bull.append("extreme fear = opportunity")
+            elif fng_val <= 35:
+                score += 1; reasons_bull.append("fear zone")
+            elif fng_val >= 80:
+                score -= 2; reasons_bear.append("extreme greed")
+            elif fng_val >= 65:
+                score -= 1; reasons_bear.append("greed zone")
 
-        watch_signals = 0
-        if ath is not None and -30 < ath < -10:
-            watch_signals += 1
-        if fr is not None and 0.003 < fr <= 0.01:
-            watch_signals += 1
-        if vol is not None and vol > 80:
-            watch_signals += 1
-        if btc_dom is not None and btc_dom > 58:
-            watch_signals += 1
+        if btc_dom is not None:
+            if btc_dom > 60:
+                score -= 1; reasons_bear.append("BTC dominance very high")
+            elif btc_dom < 45:
+                score += 1; reasons_bull.append("alt season conditions")
 
-        if reduce_signals >= 3:
-            action = "REDUCE"
-            bg, fg = "#ffe0d4", "#cc3300"
-        elif acc_signals >= 3:
+        # --- Mid-term: ATH drawdown ---
+        if ath is not None:
+            if ath < -70:
+                score += 2; reasons_bull.append(f"deep value {ath:.0f}% from ATH")
+            elif ath < -50:
+                score += 1; reasons_bull.append(f"{ath:.0f}% from ATH")
+            elif ath > -15:
+                score -= 1; reasons_bear.append("near ATH — limited upside")
+
+        # --- Mid-term: ETF Netflow ---
+        if etf_flow is not None:
+            if etf_flow > 100:
+                score += 2; reasons_bull.append(f"strong ETF inflow +{etf_flow:.0f}M")
+            elif etf_flow > 20:
+                score += 1; reasons_bull.append("ETF inflows positive")
+            elif etf_flow < -100:
+                score -= 2; reasons_bear.append(f"heavy ETF outflow {etf_flow:.0f}M")
+            elif etf_flow < -20:
+                score -= 1; reasons_bear.append("ETF outflows")
+
+        # --- Short-term: Funding rate ---
+        if fr is not None:
+            if fr > 0.015:
+                score -= 2; reasons_bear.append(f"very high funding {fr:+.4f}%")
+            elif fr > 0.008:
+                score -= 1; reasons_bear.append(f"elevated funding {fr:+.4f}%")
+            elif fr < -0.005:
+                score += 2; reasons_bull.append("shorts paying — contrarian buy")
+            elif fr < -0.002:
+                score += 1; reasons_bull.append("negative funding")
+
+        # --- Short-term: OI Change ---
+        if oi_chg is not None:
+            if oi_chg > 8:
+                score += 1; reasons_bull.append(f"OI rising +{oi_chg:.1f}%")
+            elif oi_chg < -8:
+                score -= 1; reasons_bear.append(f"OI dropping {oi_chg:.1f}%")
+
+        # --- Short-term: Long/Short ratio ---
+        if ls is not None:
+            if ls > 3.0:
+                score -= 2; reasons_bear.append(f"extremely crowded longs {ls:.2f}")
+            elif ls > 2.0:
+                score -= 1; reasons_bear.append(f"crowded longs {ls:.2f}")
+            elif ls < 0.6:
+                score += 2; reasons_bull.append(f"shorts dominant {ls:.2f}")
+            elif ls < 0.8:
+                score += 1; reasons_bull.append(f"short-heavy {ls:.2f}")
+
+        # --- Volatility penalty ---
+        if vol is not None and vol > 100:
+            score -= 1; reasons_bear.append(f"extreme vol {vol:.0f}%")
+
+        # ── Map score to action ──
+        if score >= 3:
             action = "ACCUMULATE"
             bg, fg = "#d4f5ee", "#007a5e"
-        elif watch_signals >= 2 or reduce_signals == 2:
-            action = "WATCH"
-            bg, fg = "#fff8cc", "#8a6d00"
-        else:
+            reason = reasons_bull[0] if reasons_bull else "multiple bullish signals"
+        elif score >= 1:
+            action = "HOLD ↗"
+            bg, fg = "#e8f4ff", "#1a6bbf"
+            reason = reasons_bull[0] if reasons_bull else "conditions stable"
+        elif score >= -1:
             action = "HOLD"
             bg, fg = "#e8f0ff", "#2255cc"
-
-        if action == "REDUCE":
-            if fr is not None and fr > 0.005:
-                reason = "funding elevated"
-            elif fng_val is not None and fng_val > 80:
-                reason = "extreme greed"
-            else:
-                reason = "momentum fading"
-        elif action == "ACCUMULATE":
-            if ath is not None and ath < -70:
-                reason = f"deep drawdown {ath:.0f}%"
-            elif fr is not None and fr < -0.002:
-                reason = "shorts dominant"
-            else:
-                reason = "ETF inflows strong"
-        elif action == "WATCH":
-            if vol is not None and vol > 80:
-                reason = "high volatility"
-            elif btc_dom is not None and btc_dom > 58:
-                reason = "BTC dominance high"
-            else:
-                reason = "mixed signals"
+            reason = "balanced signals"
+        elif score >= -3:
+            action = "WATCH"
+            bg, fg = "#fff8cc", "#8a6d00"
+            reason = reasons_bear[0] if reasons_bear else "caution advised"
         else:
-            reason = "conditions stable"
+            action = "REDUCE"
+            bg, fg = "#ffe0d4", "#cc3300"
+            reason = reasons_bear[0] if reasons_bear else "multiple bearish signals"
 
         sig_html = (
-            f'<span style="background:{bg};color:{fg};padding:3px 8px;'
-            f'border-radius:4px;font-weight:700;font-size:11px;">{action}</span>'
-            f'<div style="font-size:10px;color:#888888;margin-top:3px;">{reason}</div>'
+            f'<span style="background:{bg};color:{fg};padding:3px 10px;'
+            f'border-radius:4px;font-weight:700;font-size:11px;'
+            f'white-space:nowrap;">{action}</span>'
+            f'<div style="font-size:10px;color:#888888;margin-top:4px;'
+            f'max-width:140px;line-height:1.3;">{reason}</div>'
         )
 
         html += (f'<tr>'
