@@ -3252,6 +3252,39 @@ def main():
                 f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
                 f"ETF Flow refreshes every 60 min"
             )
+            with st.expander("🔧 Debug: L/S APIs for LINK & SOL", expanded=True):
+                for test_coin in ["LINK", "SOL"]:
+                    st.write(f"**── {test_coin} ──**")
+                    symbol = f"{test_coin}USDT"
+                    try:
+                        url = (f"https://www.okx.com/api/v5/rubik/stat/contracts/"
+                               f"long-short-account-ratio?ccy={test_coin}&period=1H&limit=1")
+                        r = requests.get(url, timeout=8)
+                        st.write(f"OKX: status={r.status_code} | {r.text[:150]}")
+                    except Exception as e:
+                        st.write(f"OKX: error={e}")
+                    try:
+                        url = (f"https://api.bybit.com/v5/market/account-ratio"
+                               f"?category=linear&symbol={symbol}&period=1h&limit=1")
+                        r = requests.get(url, timeout=8)
+                        st.write(f"Bybit: status={r.status_code} | {r.text[:150]}")
+                    except Exception as e:
+                        st.write(f"Bybit: error={e}")
+                    try:
+                        url = (f"https://api.bitget.com/api/v2/mix/market/"
+                               f"account-long-short-ratio?symbol={symbol}"
+                               f"&productType=usdt-futures&period=1H&limit=1")
+                        r = requests.get(url, timeout=8)
+                        st.write(f"Bitget: status={r.status_code} | {r.text[:150]}")
+                    except Exception as e:
+                        st.write(f"Bitget: error={e}")
+                    try:
+                        url = (f"https://api.gateio.ws/api/v4/futures/usdt/"
+                               f"contracts/{symbol}/long_short_ratio?interval=1h&limit=1")
+                        r = requests.get(url, timeout=8)
+                        st.write(f"Gate.io: status={r.status_code} | {r.text[:150]}")
+                    except Exception as e:
+                        st.write(f"Gate.io: error={e}")
 
         # --- Insight callouts ---
         if fng_val is not None and fng_val > 80:
