@@ -2404,7 +2404,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         ("ETF Netflow",  "Daily USD flow (M)"),
         ("From ATH",     "vs All-Time High"),
         ("30d Vol",      "Annualised vol"),
-        ("Signal",       "Overall"),
+        ("Action",       "Recommendation"),
     ]
     CB   = "padding:9px 12px; border:1px solid #e0e0e0; min-width:110px; font-size:12px;"
     th_r = f'style="{CB} text-align:right; background:#f5f5f5; color:#1a1a1a; font-weight:600; white-space:nowrap;"'
@@ -2491,26 +2491,86 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         else:
             vol_html = NA
 
-        # Signal — green count across all metrics
-        checks = [
-            (fr,       lambda v: -0.001 <= v <= 0.005),
-            (oi_chg,   lambda v: v > 0),
-            (etf_flow, lambda v: v > 0),
-            (ath,      lambda v: v > -30),
-            (vol,      lambda v: v < 80),
-        ]
-        greens = sum(1 for val, fn in checks if val is not None and fn(val))
-        total  = sum(1 for val, _  in checks if val is not None)
-        if total > 0:
-            score = greens / total * 100
-            if fng_val is not None and fng_val < 25:
-                score -= 20
-            if btc_dom is not None and btc_dom > 55:
-                score -= 10
-            sig = "🟢 STRONG" if score >= 65 else ("🟡 NEUTRAL" if score >= 40 else "🔴 WEAK")
-            sig_html = f'<span style="font-weight:600;">{sig}</span>'
+        # ── Action Recommendation ──
+        action = None
+        reason = ""
+
+        reduce_signals = 0
+        if fr is not None and fr > 0.01:
+            reduce_signals += 2
+        if fr is not None and fr > 0.005:
+            reduce_signals += 1
+        if oi_chg is not None and oi_chg < -5:
+            reduce_signals += 1
+        if etf_flow is not None and etf_flow < -50:
+            reduce_signals += 1
+        if fng_val is not None and fng_val > 80:
+            reduce_signals += 1
+
+        acc_signals = 0
+        if ath is not None and ath < -70:
+            acc_signals += 2
+        if fr is not None and fr < -0.002:
+            acc_signals += 2
+        if etf_flow is not None and etf_flow > 50:
+            acc_signals += 1
+        if fng_val is not None and fng_val < 20:
+            acc_signals += 1
+        if oi_chg is not None and oi_chg > 5:
+            acc_signals += 1
+
+        watch_signals = 0
+        if ath is not None and -30 < ath < -10:
+            watch_signals += 1
+        if fr is not None and 0.003 < fr <= 0.01:
+            watch_signals += 1
+        if vol is not None and vol > 80:
+            watch_signals += 1
+        if btc_dom is not None and btc_dom > 58:
+            watch_signals += 1
+
+        if reduce_signals >= 3:
+            action = "REDUCE"
+            bg, fg = "#ffe0d4", "#cc3300"
+        elif acc_signals >= 3:
+            action = "ACCUMULATE"
+            bg, fg = "#d4f5ee", "#007a5e"
+        elif watch_signals >= 2 or reduce_signals == 2:
+            action = "WATCH"
+            bg, fg = "#fff8cc", "#8a6d00"
         else:
-            sig_html = NA
+            action = "HOLD"
+            bg, fg = "#e8f0ff", "#2255cc"
+
+        if action == "REDUCE":
+            if fr is not None and fr > 0.005:
+                reason = "funding elevated"
+            elif fng_val is not None and fng_val > 80:
+                reason = "extreme greed"
+            else:
+                reason = "momentum fading"
+        elif action == "ACCUMULATE":
+            if ath is not None and ath < -70:
+                reason = f"deep drawdown {ath:.0f}%"
+            elif fr is not None and fr < -0.002:
+                reason = "shorts dominant"
+            else:
+                reason = "ETF inflows strong"
+        elif action == "WATCH":
+            if vol is not None and vol > 80:
+                reason = "high volatility"
+            elif btc_dom is not None and btc_dom > 58:
+                reason = "BTC dominance high"
+            else:
+                reason = "mixed signals"
+        else:
+            reason = "conditions stable"
+
+        sig_html = (
+            f'<span style="background:{bg};color:{fg};padding:3px 8px;'
+            f'border-radius:4px;font-weight:700;font-size:11px;">{action}</span>'
+            f'<div style="font-size:10px;color:#888888;margin-top:3px;">{reason}</div>'
+        )
 
         html += (f'<tr>'
                  f'<td {td_l}>{label}</td>'
@@ -2525,11 +2585,11 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
     html += ('</tbody>\n</table>\n</div>\n'
              '<div style="margin-top:10px;font-size:11px;color:#888888;'
              'font-family:\'IBM Plex Mono\',monospace;">'
-             'Legend: '
-             '<span style="background:#d4f5ee;color:#007a5e;padding:1px 5px;border-radius:2px;font-weight:600;">■ Bullish</span>&nbsp; '
-             '<span style="background:#fff8cc;color:#8a6d00;padding:1px 5px;border-radius:2px;font-weight:600;">■ Neutral</span>&nbsp; '
-             '<span style="background:#ffe0d4;color:#cc3300;padding:1px 5px;border-radius:2px;font-weight:600;">■ Bearish</span>&nbsp; '
-             '<span style="background:#e8f0ff;color:#2255cc;padding:1px 5px;border-radius:2px;font-weight:600;">■ Shorts dominant</span>'
+             'Action guide: '
+             '<span style="background:#d4f5ee;color:#007a5e;padding:1px 5px;border-radius:2px;font-weight:600;">ACCUMULATE</span>&nbsp;'
+             '<span style="background:#e8f0ff;color:#2255cc;padding:1px 5px;border-radius:2px;font-weight:600;">HOLD</span>&nbsp;'
+             '<span style="background:#fff8cc;color:#8a6d00;padding:1px 5px;border-radius:2px;font-weight:600;">WATCH</span>&nbsp;'
+             '<span style="background:#ffe0d4;color:#cc3300;padding:1px 5px;border-radius:2px;font-weight:600;">REDUCE</span>'
              '</div>')
     return html
 
@@ -3148,17 +3208,17 @@ def main():
 
 
         # --- Insight callouts ---
-        if fng_val is not None and fng_val > 75:
-            st.warning("🤑 Extreme Greed detected — consider taking profits")
-        if fng_val is not None and fng_val < 25:
-            st.info("😨 Extreme Fear — historically a good buying opportunity")
-        if btc_dom is not None and btc_dom > 55:
-            st.info("👑 BTC dominance high — altcoins may underperform")
+        if fng_val is not None and fng_val > 80:
+            st.warning("🤑 Extreme Greed — high risk of correction, consider reducing")
+        elif fng_val is not None and fng_val < 20:
+            st.info("😨 Extreme Fear — historically strong accumulation zone")
+        if btc_dom is not None and btc_dom > 58:
+            st.warning("👑 BTC dominance >58% — altcoins likely to underperform, rotate to BTC")
         for holding_ticker, d in coin_data.items():
             fr      = d.get("funding_rate")
             display = d.get("display", holding_ticker)
-            if fr is not None and fr > 0.005:
-                st.warning(f"⚠️ {display} funding rate elevated ({fr:+.4f}%) — long squeeze risk")
+            if fr is not None and fr > 0.01:
+                st.warning(f"⚠️ {display}: Very high funding ({fr:+.4f}%) — long squeeze risk, consider reducing")
 
 
 if __name__ == "__main__":
