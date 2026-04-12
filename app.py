@@ -1318,13 +1318,18 @@ def generate_holdings_table(display_df, df):
             # Drift color
             drift_color = "#00d4aa" if drift_pct > 0 else ("#ff6b35" if drift_pct < 0 else "#555555")
 
-            # Target cell styles (highlight based on actual allocation vs target)
+            # Target cell styles (P&L thresholds — highlight when gain_pct reaches target)
             def _t(target):
-                if target > 0 and abs(alloc_pct - target) <= 2.0:
-                    return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;background:rgba(247,147,26,0.15);color:#f7931a;font-weight:600;"
-                elif target > 0 and alloc_pct >= target:
-                    return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;background:rgba(0,212,170,0.12);color:#00d4aa;font-weight:600;"
-                return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#555555;"
+                if target <= 0:
+                    return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#333333;"
+                elif gain_pct >= target:
+                    return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
+                            "background:rgba(0,212,170,0.18);color:#00d4aa;font-weight:700;")
+                elif gain_pct >= target * 0.8:
+                    return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
+                            "background:rgba(247,147,26,0.15);color:#f7931a;font-weight:600;")
+                else:
+                    return "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#555555;"
 
             row_bg = "#111111" if row_index % 2 == 0 else "#161616"
             html += (
