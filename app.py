@@ -1338,9 +1338,6 @@ def generate_holdings_table(display_df, df):
                 elif gain_pct >= target:
                     return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
                             "background:rgba(0,212,170,0.18);color:#00d4aa;font-weight:700;"), f"✓ {label}"
-                elif gain_pct > 0 and gain_pct >= target * 0.8:
-                    return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
-                            "background:rgba(247,147,26,0.15);color:#f7931a;font-weight:600;"), label
                 else:
                     return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
                             "color:#555555;"), label
