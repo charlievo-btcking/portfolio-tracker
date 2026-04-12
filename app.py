@@ -2162,9 +2162,26 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
     except Exception:
         pass
 
-    # --- Long/Short Ratio: OKX (confirmed working on Streamlit Cloud) ---
-    # Response format: [["timestamp_ms", "longRatio"], ...]
-    # longRatio is a fraction (0-1), shortRatio = 1 - longRatio
+    # --- Long/Short Ratio ---
+    if "ls_ratio" not in d:
+        # Primary: Binance (works for all coins)
+        try:
+            url = (f"https://fapi.binance.com/futures/data/globalLongShortAccountRatio"
+                   f"?symbol={symbol}&period=1h&limit=1")
+            r = requests.get(url, timeout=8)
+            if r.status_code == 200:
+                items = r.json()
+                if items and isinstance(items, list):
+                    long_ratio  = float(items[0].get("longAccount", 0))
+                    short_ratio = float(items[0].get("shortAccount", 0))
+                    if short_ratio > 0:
+                        d["ls_ratio"]   = round(long_ratio / short_ratio, 3)
+                        d["long_pct"]   = round(long_ratio * 100, 1)
+                        d["short_pct"]  = round(short_ratio * 100, 1)
+        except Exception:
+            pass
+
+    # Fallback: OKX (BTC and ETH only)
     if "ls_ratio" not in d:
         try:
             url = (f"https://www.okx.com/api/v5/rubik/stat/contracts/"
@@ -2173,11 +2190,13 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
             if r.status_code == 200:
                 data = r.json()
                 if data.get("code") == "0" and data.get("data"):
-                    item = data["data"][0]  # ["timestamp_ms", "longRatio"]
-                    long_ratio = float(item[1])
+                    item = data["data"][0]  # [timestamp, longRatio]
+                    long_ratio  = float(item[1])
                     short_ratio = 1.0 - long_ratio
                     if short_ratio > 0:
-                        d["ls_ratio"] = round(long_ratio / short_ratio, 3)
+                        d["ls_ratio"]  = round(long_ratio / short_ratio, 3)
+                        d["long_pct"]  = round(long_ratio * 100, 1)
+                        d["short_pct"] = round(short_ratio * 100, 1)
         except Exception:
             pass
 
@@ -2385,7 +2404,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         ("Asset",        ""),
         ("Funding Rate", "Perp rate/8h"),
         ("OI Change",    "24h OI delta"),
-        ("Long/Short",   "L/S account ratio"),
+        ("Long/Short",   "ratio · >1 long · <1 short"),
         ("ETF Netflow",  "Daily USD flow (M)"),
         ("From ATH",     "vs All-Time High"),
         ("30d Vol",      "Annualised vol"),
@@ -2448,19 +2467,18 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
             oi_html = NA
 
         # Long/Short ratio
-        ls = d.get("ls_ratio")
+        ls        = d.get("ls_ratio")
+        long_pct  = d.get("long_pct")
+        short_pct = d.get("short_pct")
         if ls is not None:
-            long_pct  = ls / (1 + ls) * 100
-            short_pct = 100 - long_pct
-            if ls > 2.0:
-                lbg, lfg = "#ffe0d4", "#cc3300"   # very crowded longs = bearish
-            elif ls > 1.3:
-                lbg, lfg = "#fff8cc", "#8a6d00"   # slightly long-heavy = neutral
-            elif ls >= 0.8:
-                lbg, lfg = "#e8f0ff", "#2255cc"   # balanced
+            if long_pct is None:
+                long_pct  = round(ls / (1 + ls) * 100, 1)
+                short_pct = round(100 - long_pct, 1)
+            if ls >= 1.0:
+                lbg, lfg = "#d4f5ee", "#007a5e"   # longs dominant — green
             else:
-                lbg, lfg = "#d4f5ee", "#007a5e"   # shorts dominant = contrarian bullish
-            ls_html = _health_badge(f"{long_pct:.0f}% L / {short_pct:.0f}% S", lbg, lfg)
+                lbg, lfg = "#ffe0d4", "#cc3300"   # shorts dominant — red
+            ls_html = _health_badge(f"{ls:.2f}", lbg, lfg)
         else:
             ls_html = NA
 
