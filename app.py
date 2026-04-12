@@ -3132,9 +3132,10 @@ def main():
 
     # ── Crypto Health Monitor ──
     # Show for any holding that maps to HEALTH_MONITOR_MAP (IBIT→BTC, ETHA→ETH, SOL, LINK)
+    _map_order = list(HEALTH_MONITOR_MAP.keys())
     monitor_tickers = tuple(
-        h["ticker"] for h in portfolio["holdings"]
-        if h["ticker"].upper() in HEALTH_MONITOR_MAP
+        t for t in _map_order
+        if any(h["ticker"] == t for h in portfolio["holdings"])
     )
     if monitor_tickers:
         st.markdown('<div class="section-title">⛓️ Crypto Health Monitor</div>',
