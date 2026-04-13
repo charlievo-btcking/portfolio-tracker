@@ -517,8 +517,8 @@ def save_portfolio(data: dict):
     try:
         with open(PORTFOLIO_FILE, "w") as f:
             json.dump(data, f, indent=2)
-    except Exception as e:
-        st.warning(f"Local save failed: {e}")
+    except Exception:
+        pass  # silently continue
 
     # Only sync to Google Sheets on Streamlit Cloud (secrets available)
     try:
@@ -532,8 +532,7 @@ def save_portfolio(data: dict):
 
     client = get_gsheet_client()
     if client is None:
-        st.warning("No Google Sheets client")
-        return
+        return  # silently skip
 
     sh = None
     for _attempt in range(3):
@@ -545,11 +544,9 @@ def save_portfolio(data: dict):
             if "429" in str(e):
                 time.sleep(2 ** _attempt)
             else:
-                st.warning(f"Cannot open spreadsheet: {e}")
-                return
+                return  # silently skip
     if sh is None:
-        st.warning("Google Sheets unavailable after retries — data saved locally only.")
-        return
+        return  # silently skip
 
     # Save holdings
     holdings = data.get("holdings", [])
@@ -581,8 +578,7 @@ def save_portfolio(data: dict):
             if "429" in str(e) and _attempt < 2:
                 time.sleep(2 ** _attempt)
             else:
-                st.warning(f"Holdings save failed: {e}")
-                break
+                break  # silently continue
 
     # Save trades
     trades = data.get("trades", [])
@@ -616,8 +612,7 @@ def save_portfolio(data: dict):
             if "429" in str(e) and _attempt < 2:
                 time.sleep(2 ** _attempt)
             else:
-                st.warning(f"Trades save failed: {e}")
-                break
+                break  # silently continue
 
     # Save meta
     for _attempt in range(3):
@@ -633,8 +628,7 @@ def save_portfolio(data: dict):
             if "429" in str(e) and _attempt < 2:
                 time.sleep(2 ** _attempt)
             else:
-                st.warning(f"Meta save failed: {e}")
-                break
+                break  # silently continue
 
     # Update session cache immediately so next load doesn't re-read GSheet
     st.session_state["portfolio_cache"] = data
@@ -3501,17 +3495,28 @@ def main():
     # ── Charts ──
     st.markdown('<div class="section-title">Allocation Analysis</div>', unsafe_allow_html=True)
 
-    _vol_data = fetch_all_30d_vols()
+    try:
+        _vol_data = fetch_all_30d_vols()
+    except Exception:
+        _vol_data = {}
 
     ch1, ch2 = st.columns(2)
     with ch1:
-        st.plotly_chart(pie_chart(df), use_container_width=True)
+        try:
+            st.plotly_chart(pie_chart(df), use_container_width=True)
+        except Exception as e:
+            st.warning(f"Pie chart error: {e}")
     with ch2:
-        st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
-                        use_container_width=True)
+        try:
+            st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
+                            use_container_width=True)
+        except Exception as e:
+            st.warning(f"Risk/Reward chart error: {e}")
 
-    # Full-width combo chart
-    st.plotly_chart(combo_pnl_allocation_chart(df), use_container_width=True)
+    try:
+        st.plotly_chart(combo_pnl_allocation_chart(df), use_container_width=True)
+    except Exception as e:
+        st.warning(f"Combo chart error: {e}")
 
     # ── PnL History ──
     st.markdown('<div class="section-title">PnL History (30 Days)</div>',
