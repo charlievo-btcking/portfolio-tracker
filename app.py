@@ -285,6 +285,20 @@ html, body, [class*="css"] {
     color: #00d4aa !important;
     border-radius: 6px !important;
 }
+/* Collapse iframe container margins */
+[data-testid="stIFrame"] {
+    display: block !important;
+    margin-bottom: 0 !important;
+    padding-bottom: 0 !important;
+}
+div:has(> iframe) {
+    margin-bottom: 0 !important;
+    padding-bottom: 0 !important;
+}
+.element-container:has(iframe) {
+    margin-bottom: 0 !important;
+    padding-bottom: 0 !important;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -2933,7 +2947,11 @@ def main():
     num_rows = len(df)
     table_height = 46 + (num_rows * 53)
     components.html(html_table, height=table_height, scrolling=False)
-
+    st.markdown(
+        '<style>iframe{display:block;}</style>'
+        '<div style="margin-top:-2rem;"></div>',
+        unsafe_allow_html=True
+    )
     st.markdown(f'<div class="update-time">Last updated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} · Auto-refresh every 60s</div>',
                 unsafe_allow_html=True)
 
@@ -3154,6 +3172,7 @@ def main():
             height=table_height,
             scrolling=False,
         )
+        st.markdown('<div style="margin-top:-2rem;"></div>', unsafe_allow_html=True)
     else:
         st.caption("No stock holdings found.")
 
@@ -3284,6 +3303,7 @@ def main():
                 height=table_height,
                 scrolling=False,
             )
+            st.markdown('<div style="margin-top:-2rem;"></div>', unsafe_allow_html=True)
             st.caption(
                 f"📡 Funding/OI: Bitget + OKX · "
                 f"ATH/Vol: CoinGecko + yfinance · "
