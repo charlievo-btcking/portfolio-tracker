@@ -3578,12 +3578,6 @@ def main():
         except Exception as e:
             st.caption(f"Chart unavailable: {e}")
 
-    # Row 2: Full-width P&L + Targets (replaces both old bar_chart and waterfall)
-    try:
-        st.plotly_chart(waterfall_pnl_chart(df), use_container_width=True)
-    except Exception as e:
-        st.caption(f"Chart unavailable: {e}")
-
     # ── PnL History ──
     st.markdown('<div class="section-title">PnL History (30 Days)</div>',
                 unsafe_allow_html=True)
