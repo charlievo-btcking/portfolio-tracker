@@ -3559,25 +3559,36 @@ def main():
     st.markdown('<div class="section-title">Allocation Analysis</div>',
                 unsafe_allow_html=True)
 
+    # Remove any stale cached chart widgets
+    for _ck in ["chart_pie", "chart_rr", "chart_wf", "alloc_pie", "alloc_rr", "alloc_wf"]:
+        st.session_state.pop(_ck, None)
+
     try:
         _vol_data = fetch_all_30d_vols()
     except Exception:
         _vol_data = {}
 
     # Row 1: Pie (left) + Risk/Reward scatter (right)
-    # NOTE: bar_chart and waterfall_pnl_chart are NOT rendered here
     ch1, ch2 = st.columns(2)
     with ch1:
         try:
-            st.plotly_chart(pie_chart(df), use_container_width=True)
+            st.plotly_chart(pie_chart(df), use_container_width=True,
+                            key="alloc_pie_v2")
         except Exception as e:
             st.caption(f"Chart unavailable: {e}")
     with ch2:
         try:
             st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
-                            use_container_width=True)
+                            use_container_width=True,
+                            key="alloc_rr_v2")
         except Exception as e:
-            st.caption(f"Chart unavailable: {e}")
+            st.caption(f"Risk/Reward error: {e}")
+
+    try:
+        st.plotly_chart(waterfall_pnl_chart(df), use_container_width=True,
+                        key="alloc_wf_v2")
+    except Exception as e:
+        st.caption(f"Waterfall error: {e}")
 
     # ── PnL History ──
     st.markdown('<div class="section-title">PnL History (30 Days)</div>',
