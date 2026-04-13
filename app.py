@@ -1077,8 +1077,7 @@ def waterfall_pnl_chart(df):
             tickfont=dict(color="#555555", size=11),
         ),
         yaxis=dict(
-            title="P&L (USD)",
-            titlefont=dict(color="#00d4aa"),
+            title=dict(text="P&L (USD)", font=dict(color="#00d4aa")),
             tickfont=dict(color="#00d4aa"),
             tickprefix="$",
             tickformat=",.0f",
@@ -1087,8 +1086,7 @@ def waterfall_pnl_chart(df):
             side="left",
         ),
         yaxis2=dict(
-            title="Allocation %",
-            titlefont=dict(color="#f7931a"),
+            title=dict(text="Allocation %", font=dict(color="#f7931a")),
             tickfont=dict(color="#f7931a"),
             ticksuffix="%",
             overlaying="y",
@@ -1234,8 +1232,7 @@ def combo_pnl_allocation_chart(df):
             tickfont=dict(color="#555555", size=11),
         ),
         yaxis=dict(
-            title="P&L (USD)",
-            titlefont=dict(color="#00d4aa"),
+            title=dict(text="P&L (USD)", font=dict(color="#00d4aa")),
             tickfont=dict(color="#00d4aa"),
             tickprefix="$",
             tickformat=",.0f",
@@ -1244,8 +1241,7 @@ def combo_pnl_allocation_chart(df):
             side="left",
         ),
         yaxis2=dict(
-            title="Allocation %",
-            titlefont=dict(color="#f7931a"),
+            title=dict(text="Allocation %", font=dict(color="#f7931a")),
             tickfont=dict(color="#f7931a"),
             ticksuffix="%",
             overlaying="y",
