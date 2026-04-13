@@ -990,60 +990,18 @@ def waterfall_pnl_chart(df):
     bar_colors = ["#00d4aa" if v >= 0 else "#ff6b35" for v in df_plot["gain_usd"]]
     labels     = [f"{'+'if v>=0 else ''}${v:,.0f}" for v in df_plot["gain_usd"]]
 
-    max_alloc = max(
-        df_plot[["target_pct","target_pct_2","target_pct_3","alloc_pct"]]
-        .max().max() * 1.3, 15
-    )
-
     fig = go.Figure()
 
-    # ── P&L bars (left Y) ──
+    # ── P&L bars ──
     fig.add_trace(go.Bar(
         x=df_plot["name"],
         y=df_plot["gain_usd"],
         name="P&L (USD)",
-        yaxis="y1",
         marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
         text=labels,
         textposition="outside",
         textfont=dict(size=10, family="IBM Plex Mono", color="#888888"),
         hovertemplate="<b>%{x}</b><br>P&L: %{text}<extra></extra>",
-    ))
-
-    # ── Target 1 diamonds (right Y) ──
-    fig.add_trace(go.Scatter(
-        x=df_plot["name"],
-        y=df_plot["target_pct"],
-        name="Target 1 %",
-        yaxis="y2",
-        mode="markers",
-        marker=dict(symbol="diamond", size=10,
-                    color="#ffd699", line=dict(width=1.5, color="#ffd699")),
-        hovertemplate="<b>%{x}</b><br>Target 1: %{y:.1f}%<extra></extra>",
-    ))
-
-    # ── Target 2 diamonds (right Y) ──
-    fig.add_trace(go.Scatter(
-        x=df_plot["name"],
-        y=df_plot["target_pct_2"],
-        name="Target 2 %",
-        yaxis="y2",
-        mode="markers",
-        marker=dict(symbol="diamond", size=10,
-                    color="#f7931a", line=dict(width=1.5, color="#f7931a")),
-        hovertemplate="<b>%{x}</b><br>Target 2: %{y:.1f}%<extra></extra>",
-    ))
-
-    # ── Target 3 diamonds (right Y) ──
-    fig.add_trace(go.Scatter(
-        x=df_plot["name"],
-        y=df_plot["target_pct_3"],
-        name="Target 3 %",
-        yaxis="y2",
-        mode="markers",
-        marker=dict(symbol="diamond", size=12,
-                    color="#c4600a", line=dict(width=1.5, color="#c4600a")),
-        hovertemplate="<b>%{x}</b><br>Target 3: %{y:.1f}%<extra></extra>",
     ))
 
     # Zero line
@@ -1056,7 +1014,7 @@ def waterfall_pnl_chart(df):
 
     fig.update_layout(
         title=dict(
-            text=(f"P&L by Asset + Allocation Targets  "
+            text=(f"P&L by Asset  "
                   f"<span style='font-size:12px;color:{pnl_color};'>"
                   f"Total P&L: {sign}${total_pnl:,.0f}</span>"),
             font=dict(color="#f7931a", size=14, family="IBM Plex Mono"),
@@ -1064,7 +1022,7 @@ def waterfall_pnl_chart(df):
         paper_bgcolor="#ffffff",
         plot_bgcolor="#fafafa",
         font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=60, b=90, l=70, r=70),
+        margin=dict(t=60, b=90, l=70, r=30),
         height=440,
         xaxis=dict(
             tickangle=-35,
@@ -1079,25 +1037,8 @@ def waterfall_pnl_chart(df):
             tickformat=",.0f",
             gridcolor="#eeeeee",
             zeroline=False,
-            side="left",
         ),
-        yaxis2=dict(
-            title=dict(text="Allocation %", font=dict(color="#f7931a")),
-            tickfont=dict(color="#f7931a"),
-            ticksuffix="%",
-            overlaying="y",
-            side="right",
-            gridcolor="rgba(0,0,0,0)",
-            zeroline=False,
-            range=[0, max_alloc],
-        ),
-        legend=dict(
-            font=dict(size=11, color="#555555"),
-            bgcolor="rgba(0,0,0,0)",
-            orientation="h",
-            y=-0.2,
-            x=0,
-        ),
+        showlegend=False,
     )
     return fig
 
