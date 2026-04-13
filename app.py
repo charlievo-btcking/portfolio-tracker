@@ -973,71 +973,103 @@ def bar_chart(df):
     return fig
 
 def waterfall_pnl_chart(df):
-    """Waterfall chart showing P&L contribution by asset."""
-    df_plot = df[df["type"] != "cash"].copy()
-    df_plot = df_plot.sort_values("gain_usd", ascending=True).reset_index(drop=True)
+    """P&L bars sorted high to low + Target % 1/2/3 diamonds on right Y axis."""
+    df_plot = (df[df["type"] != "cash"]
+               .copy()
+               .sort_values("gain_usd", ascending=False)
+               .reset_index(drop=True))
 
-    colors = []
-    for val in df_plot["gain_usd"]:
-        if val >= 0:
-            colors.append("#00d4aa")   # green — profit
-        else:
-            colors.append("#ff6b35")   # orange — loss
+    bar_colors = ["#00d4aa" if v >= 0 else "#ff6b35" for v in df_plot["gain_usd"]]
+    labels     = [f"{'+'if v>=0 else ''}${v:,.0f}" for v in df_plot["gain_usd"]]
 
-    # Format labels
-    labels = []
-    for val in df_plot["gain_usd"]:
-        sign = "+" if val >= 0 else ""
-        labels.append(f"{sign}${val:,.0f}")
+    max_alloc = max(
+        df_plot[["target_pct","target_pct_2","target_pct_3","alloc_pct"]]
+        .max().max() * 1.3, 15
+    )
 
     fig = go.Figure()
 
+    # ── P&L bars (left Y) ──
     fig.add_trace(go.Bar(
         x=df_plot["name"],
         y=df_plot["gain_usd"],
-        marker=dict(
-            color=colors,
-            line=dict(width=0),
-            opacity=0.9,
-        ),
+        name="P&L (USD)",
+        yaxis="y1",
+        marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
         text=labels,
         textposition="outside",
-        textfont=dict(
-            family="IBM Plex Mono",
-            size=11,
-            color="#cccccc",
-        ),
-        hovertemplate=(
-            "<b>%{x}</b><br>"
-            "P&L: %{text}<br>"
-            "<extra></extra>"
-        ),
+        textfont=dict(size=10, family="IBM Plex Mono", color="#888888"),
+        hovertemplate="<b>%{x}</b><br>P&L: %{text}<extra></extra>",
     ))
 
-    # Add zero line
-    fig.add_hline(
-        y=0,
-        line_color="#555555",
-        line_width=1.5,
-        line_dash="dot",
-    )
+    # ── Actual % line (right Y) ──
+    fig.add_trace(go.Scatter(
+        x=df_plot["name"],
+        y=df_plot["alloc_pct"],
+        name="Actual %",
+        yaxis="y2",
+        mode="lines+markers",
+        line=dict(color="#cccccc", width=1.5, dash="dot"),
+        marker=dict(size=6, color="#cccccc"),
+        hovertemplate="<b>%{x}</b><br>Actual: %{y:.1f}%<extra></extra>",
+    ))
 
-    # Total annotation
-    total_pnl = df_plot["gain_usd"].sum()
-    sign = "+" if total_pnl >= 0 else ""
-    total_color = "#00d4aa" if total_pnl >= 0 else "#ff6b35"
+    # ── Target 1 diamonds (right Y) ──
+    fig.add_trace(go.Scatter(
+        x=df_plot["name"],
+        y=df_plot["target_pct"],
+        name="Target 1 %",
+        yaxis="y2",
+        mode="markers",
+        marker=dict(symbol="diamond", size=10,
+                    color="#ffd699", line=dict(width=1.5, color="#ffd699")),
+        hovertemplate="<b>%{x}</b><br>Target 1: %{y:.1f}%<extra></extra>",
+    ))
+
+    # ── Target 2 diamonds (right Y) ──
+    fig.add_trace(go.Scatter(
+        x=df_plot["name"],
+        y=df_plot["target_pct_2"],
+        name="Target 2 %",
+        yaxis="y2",
+        mode="markers",
+        marker=dict(symbol="diamond", size=10,
+                    color="#f7931a", line=dict(width=1.5, color="#f7931a")),
+        hovertemplate="<b>%{x}</b><br>Target 2: %{y:.1f}%<extra></extra>",
+    ))
+
+    # ── Target 3 diamonds (right Y) ──
+    fig.add_trace(go.Scatter(
+        x=df_plot["name"],
+        y=df_plot["target_pct_3"],
+        name="Target 3 %",
+        yaxis="y2",
+        mode="markers",
+        marker=dict(symbol="diamond", size=12,
+                    color="#c4600a", line=dict(width=1.5, color="#c4600a")),
+        hovertemplate="<b>%{x}</b><br>Target 3: %{y:.1f}%<extra></extra>",
+    ))
+
+    # Zero line
+    fig.add_hline(y=0, line_color="#aaaaaa", line_width=1,
+                  line_dash="dot", yref="y")
+
+    total_pnl  = df_plot["gain_usd"].sum()
+    sign       = "+" if total_pnl >= 0 else ""
+    pnl_color  = "#00d4aa" if total_pnl >= 0 else "#ff6b35"
 
     fig.update_layout(
         title=dict(
-            text=f"P&L by Asset  <span style='font-size:13px;color:{total_color}'>"
-                 f"Total: {sign}${total_pnl:,.0f}</span>",
+            text=(f"P&L by Asset + Allocation Targets  "
+                  f"<span style='font-size:12px;color:{pnl_color};'>"
+                  f"Total P&L: {sign}${total_pnl:,.0f}</span>"),
             font=dict(color="#f7931a", size=14, family="IBM Plex Mono"),
         ),
         paper_bgcolor="#ffffff",
         plot_bgcolor="#fafafa",
         font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=60, b=80, l=70, r=30),
-        height=400,
+        margin=dict(t=60, b=90, l=70, r=70),
+        height=440,
         xaxis=dict(
             tickangle=-35,
             gridcolor="#eeeeee",
@@ -1045,13 +1077,33 @@ def waterfall_pnl_chart(df):
             tickfont=dict(color="#555555", size=11),
         ),
         yaxis=dict(
-            gridcolor="#eeeeee",
-            color="#888888",
+            title="P&L (USD)",
+            titlefont=dict(color="#00d4aa"),
+            tickfont=dict(color="#00d4aa"),
             tickprefix="$",
             tickformat=",.0f",
+            gridcolor="#eeeeee",
             zeroline=False,
+            side="left",
         ),
-        showlegend=False,
+        yaxis2=dict(
+            title="Allocation %",
+            titlefont=dict(color="#f7931a"),
+            tickfont=dict(color="#f7931a"),
+            ticksuffix="%",
+            overlaying="y",
+            side="right",
+            gridcolor="rgba(0,0,0,0)",
+            zeroline=False,
+            range=[0, max_alloc],
+        ),
+        legend=dict(
+            font=dict(size=11, color="#555555"),
+            bgcolor="rgba(0,0,0,0)",
+            orientation="h",
+            y=-0.2,
+            x=0,
+        ),
     )
     return fig
 
@@ -3504,14 +3556,15 @@ def main():
                 st.info(f"🏆 Best strategy: {best_strat} · ⚠️ Review: {worst_strat}")
 
     # ── Charts ──
-    st.markdown('<div class="section-title">Allocation Analysis</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-title">Allocation Analysis</div>',
+                unsafe_allow_html=True)
 
     try:
         _vol_data = fetch_all_30d_vols()
     except Exception:
         _vol_data = {}
 
-    # Row 1: Pie (left) + Risk/Reward (right)
+    # Row 1: Pie (left) + Risk/Reward scatter (right)
     ch1, ch2 = st.columns(2)
     with ch1:
         try:
@@ -3525,10 +3578,9 @@ def main():
         except Exception as e:
             st.caption(f"Chart unavailable: {e}")
 
-    # Row 2: Full-width combo (P&L bars + Allocation % line + Targets)
-    # This replaces both bar_chart and waterfall_pnl_chart
+    # Row 2: Full-width P&L + Targets (replaces both old bar_chart and waterfall)
     try:
-        st.plotly_chart(combo_pnl_allocation_chart(df), use_container_width=True)
+        st.plotly_chart(waterfall_pnl_chart(df), use_container_width=True)
     except Exception as e:
         st.caption(f"Chart unavailable: {e}")
 
