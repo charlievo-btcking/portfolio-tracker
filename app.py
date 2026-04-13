@@ -1062,24 +1062,43 @@ def waterfall_pnl_chart(df):
     return fig
 
 
-def risk_reward_chart(df, prices_7d=None):
+def risk_reward_chart(df, vol_data: dict = None):
     """
-    Risk/Reward scatter plot.
-    X = 30-day volatility proxy (|gain_pct| as rough risk measure, or actual vol).
+    Risk/Reward scatter.
+    X = real 30d annualised volatility from yfinance.
     Y = gain_pct (return since purchase).
-    Each dot = one asset, sized by portfolio value.
+    Bubble size = portfolio weight (value_usd).
     """
+    vol_data = vol_data or {}
+
+    # Map holding ticker → vol key
+    VOL_KEY_MAP = {
+        "IBIT": "BTC",   # BTC ETF → use BTC vol
+        "ETHA": "ETH",   # ETH ETF → use ETH vol
+        "MSFT": "MSFT",
+        "NVDA": "NVDA",
+        "GLD":  "GLD",
+        "SOL":  "SOL",
+        "LINK": "LINK",
+        "ENA":  "ENA",
+        "WLD":  "WLD",
+        "ONDO": "ONDO",
+    }
+
     df_plot = df[(df["type"] != "cash") & (df["qty"] > 0)].copy()
 
-    # Use gain_pct as return (Y axis)
-    # Use abs(gain_pct) as volatility proxy for now (X axis)
-    df_plot["vol_proxy"] = df_plot["gain_pct"].abs()
+    # Attach real volatility
+    df_plot["vol_30d"] = df_plot["ticker"].map(
+        lambda t: vol_data.get(VOL_KEY_MAP.get(t, t))
+    )
+
+    # Drop rows with no vol data
+    df_plot = df_plot[df_plot["vol_30d"].notna()].copy()
 
     ASSET_COLORS = {
-        "stock": "#4a9eff",
-        "etf":   "#ffd700",
+        "stock":  "#4a9eff",
+        "etf":    "#ffd700",
         "crypto": "#f7931a",
-        "cash":  "#00d4aa",
     }
 
     fig = go.Figure()
@@ -1090,10 +1109,11 @@ def risk_reward_chart(df, prices_7d=None):
             continue
 
         color = ASSET_COLORS.get(atype, "#888888")
-        type_label = {"stock": "Stock", "etf": "ETF", "crypto": "Crypto"}.get(atype, atype)
+        type_label = {"stock": "Stock", "etf": "ETF/BTC/ETH", "crypto": "Crypto"}.get(atype, atype)
+        max_val = df_plot["value_usd"].max()
 
         fig.add_trace(go.Scatter(
-            x=sub["vol_proxy"],
+            x=sub["vol_30d"],
             y=sub["gain_pct"],
             mode="markers+text",
             name=type_label,
@@ -1101,7 +1121,7 @@ def risk_reward_chart(df, prices_7d=None):
             textposition="top center",
             textfont=dict(size=11, family="IBM Plex Mono", color="#333333"),
             marker=dict(
-                size=(sub["value_usd"] / sub["value_usd"].max() * 35 + 12).clip(12, 48),
+                size=(sub["value_usd"] / max_val * 38 + 12).clip(12, 50),
                 color=color,
                 opacity=0.85,
                 line=dict(width=2, color="#ffffff"),
@@ -1110,11 +1130,12 @@ def risk_reward_chart(df, prices_7d=None):
                 sub["value_usd"],
                 sub["gain_usd"],
                 sub["alloc_pct"],
+                sub["vol_30d"],
             )),
             hovertemplate=(
                 "<b>%{text}</b><br>"
                 "Return: %{y:+.1f}%<br>"
-                "Risk proxy: %{x:.1f}%<br>"
+                "30d Vol: %{customdata[3]:.1f}%<br>"
                 "Value: $%{customdata[0]:,.0f}<br>"
                 "P&L: $%{customdata[1]:+,.0f}<br>"
                 "Allocation: %{customdata[2]:.1f}%"
@@ -1122,37 +1143,58 @@ def risk_reward_chart(df, prices_7d=None):
             ),
         ))
 
-    # Quadrant lines at y=0
+    # Quadrant lines
     fig.add_hline(y=0, line_color="#aaaaaa", line_width=1, line_dash="dot")
 
-    # Quadrant labels
+    # Quadrant annotations
+    fig.add_annotation(
+        x=0.02, y=0.98, xref="paper", yref="paper",
+        text="🏆 Low risk, high return",
+        showarrow=False,
+        font=dict(size=10, color="#007a5e", family="IBM Plex Mono"),
+        xanchor="left", yanchor="top",
+        bgcolor="rgba(212,245,238,0.7)", borderpad=4,
+    )
     fig.add_annotation(
         x=0.98, y=0.98, xref="paper", yref="paper",
-        text="🟢 High return", showarrow=False,
-        font=dict(size=10, color="#00a878", family="IBM Plex Mono"),
+        text="⚡ High risk, high return",
+        showarrow=False,
+        font=dict(size=10, color="#8a6d00", family="IBM Plex Mono"),
         xanchor="right", yanchor="top",
+        bgcolor="rgba(255,248,204,0.7)", borderpad=4,
+    )
+    fig.add_annotation(
+        x=0.02, y=0.02, xref="paper", yref="paper",
+        text="😴 Low risk, low return",
+        showarrow=False,
+        font=dict(size=10, color="#555555", family="IBM Plex Mono"),
+        xanchor="left", yanchor="bottom",
+        bgcolor="rgba(240,240,240,0.7)", borderpad=4,
     )
     fig.add_annotation(
         x=0.98, y=0.02, xref="paper", yref="paper",
-        text="🔴 High loss", showarrow=False,
+        text="💀 High risk, high loss",
+        showarrow=False,
         font=dict(size=10, color="#cc3300", family="IBM Plex Mono"),
         xanchor="right", yanchor="bottom",
+        bgcolor="rgba(255,224,212,0.7)", borderpad=4,
     )
 
     fig.update_layout(
         title=dict(
-            text="Risk / Reward by Asset  "
+            text="Risk / Reward  "
                  "<span style='font-size:11px;color:#888;'>"
-                 "(bubble size = portfolio weight)</span>",
-            font=dict(color="#f7931a", size=14, family="IBM Plex Mono"),
+                 "X = 30d annualised vol · Y = return since purchase · "
+                 "bubble = portfolio weight</span>",
+            font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
         ),
         paper_bgcolor="#ffffff",
         plot_bgcolor="#fafafa",
         font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=60, b=60, l=70, r=30),
-        height=440,
+        margin=dict(t=70, b=70, l=70, r=30),
+        height=460,
         xaxis=dict(
-            title="Risk Proxy (|Return since purchase|%)",
+            title="30d Annualised Volatility (%)",
             gridcolor="#eeeeee",
             color="#888888",
             ticksuffix="%",
@@ -1169,7 +1211,7 @@ def risk_reward_chart(df, prices_7d=None):
             font=dict(size=11, color="#555555"),
             bgcolor="rgba(0,0,0,0)",
             orientation="h",
-            y=-0.12,
+            y=-0.15,
         ),
     )
     return fig
@@ -2608,7 +2650,21 @@ def fetch_etf_netflow() -> dict:
 @st.cache_data(ttl=3600)
 def fetch_all_30d_vols() -> dict:
     """Compute 30d annualised volatility via yfinance using log returns."""
-    TICKER_MAP = {"BTC": "BTC-USD", "ETH": "ETH-USD", "SOL": "SOL-USD", "LINK": "LINK-USD"}
+    TICKER_MAP = {
+        # Crypto (native)
+        "SOL":  "SOL-USD",
+        "LINK": "LINK-USD",
+        "ENA":  "ENA-USD",
+        "WLD":  "WLD-USD",
+        "ONDO": "ONDO-USD",
+        # ETFs (underlying crypto proxy)
+        "BTC":  "BTC-USD",    # proxy for IBIT
+        "ETH":  "ETH-USD",    # proxy for ETHA
+        # Stocks & ETFs (direct ticker)
+        "MSFT": "MSFT",
+        "NVDA": "NVDA",
+        "GLD":  "GLD",
+    }
     results = {}
     for symbol, yf_ticker in TICKER_MAP.items():
         try:
@@ -3309,7 +3365,13 @@ def main():
     with ch3:
         st.plotly_chart(waterfall_pnl_chart(df), use_container_width=True)
     with ch4:
-        st.plotly_chart(risk_reward_chart(df), use_container_width=True)
+        # Reuse vol_data if already fetched by Crypto Health Monitor,
+        # otherwise fetch now
+        if "vol_data" not in dir():
+            _vol_data = fetch_all_30d_vols()
+        else:
+            _vol_data = vol_data
+        st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data), use_container_width=True)
 
     # ── PnL History ──
     st.markdown('<div class="section-title">PnL History (30 Days)</div>',
