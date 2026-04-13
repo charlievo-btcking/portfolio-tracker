@@ -1295,8 +1295,23 @@ def risk_reward_chart(df, vol_data: dict = None):
         lambda t: vol_data.get(VOL_KEY_MAP.get(t, t))
     )
 
-    # Drop rows with no vol data
+    # Drop rows with no vol data — don't use fake proxy
     df_plot = df_plot[df_plot["vol_30d"].notna()].copy()
+    if df_plot.empty:
+        # Return empty figure with message if no vol data
+        fig = go.Figure()
+        fig.update_layout(
+            paper_bgcolor="#ffffff",
+            plot_bgcolor="#fafafa",
+            height=440,
+            annotations=[dict(
+                text="Loading volatility data...",
+                x=0.5, y=0.5, xref="paper", yref="paper",
+                showarrow=False,
+                font=dict(size=14, color="#888888", family="IBM Plex Mono"),
+            )],
+        )
+        return fig
 
     ASSET_COLORS = {
         "stock":  "#4a9eff",
@@ -3559,14 +3574,11 @@ def main():
     st.markdown('<div class="section-title">Allocation Analysis</div>',
                 unsafe_allow_html=True)
 
-    # Remove any stale cached chart widgets
-    for _ck in ["chart_pie", "chart_rr", "chart_wf", "alloc_pie", "alloc_rr", "alloc_wf"]:
-        st.session_state.pop(_ck, None)
-
-    try:
-        _vol_data = fetch_all_30d_vols()
-    except Exception:
-        _vol_data = {}
+    with st.spinner("Loading volatility data..."):
+        try:
+            _vol_data = fetch_all_30d_vols()
+        except Exception:
+            _vol_data = {}
 
     # Row 1: Pie (left) + Risk/Reward scatter (right)
     ch1, ch2 = st.columns(2)
