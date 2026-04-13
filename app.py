@@ -2886,8 +2886,6 @@ def main():
                         f'<div style="{CARD_SUB} color:#a0c4ff;">$1 USD = CA${usdcad:.4f}</div>'
         ), unsafe_allow_html=True)
 
-    st.markdown('<div style="margin-top:8px;"></div>', unsafe_allow_html=True)
-
     # ── Holdings Table ──
     st.markdown('<div class="section-title">Holdings</div>', unsafe_allow_html=True)
 
@@ -2933,14 +2931,13 @@ def main():
     # Generate HTML table with cell-level styling
     html_table = generate_holdings_table(display_df, df)
     num_rows = len(df)
-    table_height = 58 + (num_rows * 56) + 16
+    table_height = 46 + (num_rows * 53)
     components.html(html_table, height=table_height, scrolling=False)
 
     st.markdown(f'<div class="update-time">Last updated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} · Auto-refresh every 60s</div>',
                 unsafe_allow_html=True)
 
     # ── Trade Journal ──
-    st.markdown('<div style="margin-top:8px;"></div>', unsafe_allow_html=True)
     st.markdown('<div class="section-title">📒 Trade Journal</div>', unsafe_allow_html=True)
 
     trades = portfolio.get("trades", [])
@@ -3072,7 +3069,6 @@ def main():
         # ── Insights ──
         sell_trades_full = [t for t in trades if t["action"] == "SELL" and t["realized_pnl"] is not None]
         if len(sell_trades_full) >= 3:
-            st.markdown('<div style="margin-top:8px;"></div>', unsafe_allow_html=True)
             from collections import Counter, defaultdict
 
             ticker_counts = Counter(t["ticker"] for t in trades)
@@ -3104,7 +3100,6 @@ def main():
         st.plotly_chart(bar_chart(df), use_container_width=True)
 
     # ── PnL History ──
-    st.markdown('<div style="margin-top:8px;"></div>', unsafe_allow_html=True)
     st.markdown('<div class="section-title">PnL History (30 Days)</div>',
                 unsafe_allow_html=True)
 
@@ -3130,7 +3125,6 @@ def main():
             st.plotly_chart(fig2, use_container_width=True)
 
     # ── Auto-refresh ──
-    st.markdown('<div style="margin-top:8px;"></div>', unsafe_allow_html=True)
     auto = st.checkbox("⏱ Auto-refresh every 60 seconds", value=False)
     if auto:
         time.sleep(60)
@@ -3138,7 +3132,6 @@ def main():
         st.rerun()
 
     # ── Stock Fundamentals ──
-    st.markdown('<div style="margin-top:8px;"></div>', unsafe_allow_html=True)
     st.markdown('<div class="section-title">📊 Stock Health Monitor</div>', unsafe_allow_html=True)
     holding_tickers = {h["ticker"].upper() for h in portfolio["holdings"]}
     stock_tickers   = tuple(
@@ -3155,9 +3148,7 @@ def main():
             fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
         mag8_extra = [t for t in MAG8_TICKERS if t not in set(stock_tickers)]
         num_rows = len(stock_tickers) + len(mag8_extra) + 3
-        header_height = 40
-        row_height = 42
-        table_height = header_height + (num_rows * row_height) + 20
+        table_height = 36 + (num_rows * 38)
         components.html(
             generate_fundamentals_table(fund_data, holding_tickers, MAG8_TICKERS),
             height=table_height,
@@ -3284,13 +3275,10 @@ def main():
                 value_size="28px",
             ), unsafe_allow_html=True)
 
-        st.markdown('<div style="margin-top:8px;"></div>', unsafe_allow_html=True)
-
         # --- Per-Coin Health Table ---
         if coin_data:
             n_rows = len(coin_data)
-            # Each row ~64px, header ~80px, legend ~40px, buffer 20px
-            table_height = 80 + (n_rows * 64) + 40 + 20
+            table_height = 60 + (n_rows * 58) + 30
             components.html(
                 generate_crypto_health_table(coin_data, fng_val, btc_dom),
                 height=table_height,
