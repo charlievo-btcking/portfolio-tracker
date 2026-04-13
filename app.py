@@ -2920,9 +2920,9 @@ def main():
     # Generate HTML table with cell-level styling
     html_table = generate_holdings_table(display_df, df)
     num_rows = len(df)
-    row_height = 52
-    header_height = 52
-    table_height = header_height + (num_rows * row_height) + 4
+    row_height = 58
+    header_height = 58
+    table_height = header_height + (num_rows * row_height) + 20
     components.html(html_table, height=table_height, scrolling=False)
 
     st.markdown(f'<div class="update-time">Last updated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} · Auto-refresh every 60s</div>',
