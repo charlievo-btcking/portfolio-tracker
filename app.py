@@ -1102,6 +1102,159 @@ def waterfall_pnl_chart(df):
     return fig
 
 
+def conviction_vs_reality_chart(df):
+    """
+    Scatter: X = Target % 3 (highest conviction),
+             Y = Current Allocation %
+    Bubble size = abs(gain_usd)
+    Color = green if underweight (alloc < target3), red if overweight
+    Diagonal = perfect allocation line
+    """
+    df_plot = df[(df["type"] != "cash") & (df["target_pct_3"] > 0)].copy()
+    df_all  = df[df["type"] != "cash"].copy()
+
+    # Assets with no target3 shown separately as grey dots
+    df_no_target = df_all[df_all["target_pct_3"] <= 0].copy()
+
+    if df_plot.empty and df_no_target.empty:
+        fig = go.Figure()
+        fig.update_layout(
+            paper_bgcolor="#ffffff", plot_bgcolor="#fafafa", height=440,
+            annotations=[dict(text="Set Target % 3 to see conviction chart",
+                x=0.5, y=0.5, xref="paper", yref="paper",
+                showarrow=False,
+                font=dict(size=13, color="#888888", family="IBM Plex Mono"))]
+        )
+        return fig
+
+    fig = go.Figure()
+
+    # Diagonal "perfect allocation" line
+    if not df_plot.empty:
+        max_val = max(
+            df_plot["target_pct_3"].max(),
+            df_plot["alloc_pct"].max(),
+            10
+        ) * 1.2
+        fig.add_trace(go.Scatter(
+            x=[0, max_val], y=[0, max_val],
+            mode="lines",
+            name="Perfect allocation",
+            line=dict(color="#cccccc", width=1.5, dash="dash"),
+            hoverinfo="skip",
+            showlegend=True,
+        ))
+
+    # Assets with Target 3 set
+    if not df_plot.empty:
+        max_bubble = df_plot["gain_usd"].abs().max()
+        if max_bubble == 0:
+            max_bubble = 1
+
+        colors = [
+            "#ff6b35" if row["alloc_pct"] > row["target_pct_3"]
+            else "#00d4aa"
+            for _, row in df_plot.iterrows()
+        ]
+        bubble_sizes = (
+            df_plot["gain_usd"].abs() / max_bubble * 40 + 10
+        ).clip(10, 50)
+
+        fig.add_trace(go.Scatter(
+            x=df_plot["target_pct_3"],
+            y=df_plot["alloc_pct"],
+            mode="markers+text",
+            name="Holdings",
+            text=df_plot["name"],
+            textposition="top center",
+            textfont=dict(size=11, family="IBM Plex Mono", color="#333333"),
+            marker=dict(
+                size=bubble_sizes,
+                color=colors,
+                opacity=0.85,
+                line=dict(width=2, color="#ffffff"),
+            ),
+            customdata=list(zip(
+                df_plot["alloc_pct"],
+                df_plot["target_pct_3"],
+                df_plot["gain_usd"],
+                df_plot["value_usd"],
+            )),
+            hovertemplate=(
+                "<b>%{text}</b><br>"
+                "Actual: %{customdata[0]:.1f}%<br>"
+                "Target 3: %{customdata[1]:.1f}%<br>"
+                "Gap: %{customdata[0]:.1f}% vs %{customdata[1]:.1f}%<br>"
+                "P&L: $%{customdata[2]:+,.0f}<br>"
+                "Value: $%{customdata[3]:,.0f}"
+                "<extra></extra>"
+            ),
+        ))
+
+    # Assets without Target 3 — grey ghost dots
+    if not df_no_target.empty:
+        fig.add_trace(go.Scatter(
+            x=[0] * len(df_no_target),
+            y=df_no_target["alloc_pct"],
+            mode="markers+text",
+            name="No target set",
+            text=df_no_target["name"],
+            textposition="top center",
+            textfont=dict(size=10, family="IBM Plex Mono", color="#aaaaaa"),
+            marker=dict(size=12, color="#dddddd", opacity=0.6,
+                       line=dict(width=1, color="#bbbbbb")),
+            hovertemplate="<b>%{text}</b><br>No Target 3 set<extra></extra>",
+        ))
+
+    # Quadrant annotations
+    fig.add_annotation(
+        x=0.98, y=0.98, xref="paper", yref="paper",
+        text="⬆ Overweight",
+        showarrow=False,
+        font=dict(size=10, color="#cc3300", family="IBM Plex Mono"),
+        xanchor="right", yanchor="top",
+        bgcolor="rgba(255,224,212,0.7)", borderpad=3,
+    )
+    fig.add_annotation(
+        x=0.98, y=0.02, xref="paper", yref="paper",
+        text="⬇ Underweight",
+        showarrow=False,
+        font=dict(size=10, color="#007a5e", family="IBM Plex Mono"),
+        xanchor="right", yanchor="bottom",
+        bgcolor="rgba(212,245,238,0.7)", borderpad=3,
+    )
+
+    fig.update_layout(
+        title=dict(
+            text="Conviction vs Reality  "
+                 "<span style='font-size:11px;color:#888;'>"
+                 "X = Target 3 · Y = Actual · bubble = |P&L|</span>",
+            font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
+        ),
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#fafafa",
+        font=dict(family="IBM Plex Mono", color="#555555", size=11),
+        margin=dict(t=60, b=70, l=60, r=30),
+        height=440,
+        xaxis=dict(
+            title="Target % 3 (Highest Conviction)",
+            gridcolor="#eeeeee", color="#888888",
+            ticksuffix="%", zeroline=False,
+        ),
+        yaxis=dict(
+            title="Current Allocation %",
+            gridcolor="#eeeeee", color="#888888",
+            ticksuffix="%", zeroline=False,
+        ),
+        legend=dict(
+            font=dict(size=11, color="#555555"),
+            bgcolor="rgba(0,0,0,0)",
+            orientation="h", y=-0.15, x=0,
+        ),
+    )
+    return fig
+
+
 def combo_pnl_allocation_chart(df):
     """
     Combined chart showing P&L (bars, left Y) and Allocation % with
@@ -3588,11 +3741,20 @@ def main():
         except Exception as e:
             st.caption(f"Risk/Reward error: {e}")
 
-    try:
-        st.plotly_chart(waterfall_pnl_chart(df), use_container_width=True,
-                        key="alloc_wf_v2")
-    except Exception as e:
-        st.caption(f"Waterfall error: {e}")
+    # Row 2: Waterfall (left) + Conviction vs Reality (right)
+    ch3, ch4 = st.columns(2)
+    with ch3:
+        try:
+            st.plotly_chart(waterfall_pnl_chart(df),
+                            use_container_width=True, key="alloc_wf_v2")
+        except Exception as e:
+            st.caption(f"Waterfall error: {e}")
+    with ch4:
+        try:
+            st.plotly_chart(conviction_vs_reality_chart(df),
+                            use_container_width=True, key="alloc_cv_v1")
+        except Exception as e:
+            st.caption(f"Conviction chart error: {e}")
 
     # ── PnL History ──
     st.markdown('<div class="section-title">PnL History (30 Days)</div>',
