@@ -1058,114 +1058,128 @@ def waterfall_pnl_chart(df):
 
 def combo_pnl_allocation_chart(df):
     """
-    Combo chart: P&L bars (left Y) + Actual % line + Target diamonds (right Y).
-    Shows correlation between P&L and portfolio weight at a glance.
+    Combined chart showing P&L (bars, left Y) and Allocation % with
+    Target 1/2/3 diamonds (right Y) — same asset order on X axis.
+    Insight: see which assets are profitable AND whether allocation
+    matches target conviction levels.
     """
     df_plot = df[df["type"] != "cash"].copy().reset_index(drop=True)
 
-    bar_colors = [
-        "#00d4aa" if v >= 0 else "#ff6b35"
-        for v in df_plot["gain_usd"]
+    # P&L bar colors
+    bar_colors = ["#00d4aa" if v >= 0 else "#ff6b35" for v in df_plot["gain_usd"]]
+
+    # Allocation bar colors (per-asset, muted)
+    ALLOC_COLORS = [
+        "rgba(247,147,26,0.25)",   # MSFT
+        "rgba(0,212,170,0.25)",    # NVDA
+        "rgba(74,158,255,0.25)",   # IBIT
+        "rgba(255,215,0,0.25)",    # ETHA
+        "rgba(171,71,188,0.25)",   # LINK
+        "rgba(38,198,218,0.25)",   # SOL
+        "rgba(255,112,67,0.25)",   # ENA
+        "rgba(102,187,106,0.25)",  # WLD
+        "rgba(239,83,80,0.25)",    # ONDO
+        "rgba(120,144,156,0.25)",  # GLD
     ]
+    alloc_colors = ALLOC_COLORS[:len(df_plot)]
 
     fig = go.Figure()
 
-    # ── P&L Bars (left Y axis) ──
+    # ── 1. Allocation % bars — muted, background (right Y) ──
+    fig.add_trace(go.Bar(
+        x=df_plot["name"],
+        y=df_plot["alloc_pct"],
+        name="Actual %",
+        yaxis="y2",
+        marker=dict(color=alloc_colors, line=dict(width=0)),
+        hovertemplate="<b>%{x}</b><br>Actual: %{y:.1f}%<extra></extra>",
+        showlegend=True,
+    ))
+
+    # ── 2. P&L bars — vivid, foreground (left Y) ──
     fig.add_trace(go.Bar(
         x=df_plot["name"],
         y=df_plot["gain_usd"],
         name="P&L (USD)",
         yaxis="y1",
-        marker=dict(color=bar_colors, opacity=0.85, line=dict(width=0)),
-        text=[
-            f"{'+'if v>=0 else ''}${v:,.0f}"
-            for v in df_plot["gain_usd"]
-        ],
+        marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
+        text=[f"{'+'if v>=0 else ''}${v:,.0f}" for v in df_plot["gain_usd"]],
         textposition="outside",
         textfont=dict(size=10, family="IBM Plex Mono", color="#888888"),
         hovertemplate="<b>%{x}</b><br>P&L: %{text}<extra></extra>",
     ))
 
-    # ── Actual Allocation Line (right Y axis) ──
-    fig.add_trace(go.Scatter(
-        x=df_plot["name"],
-        y=df_plot["alloc_pct"],
-        name="Actual %",
-        yaxis="y2",
-        mode="lines+markers",
-        line=dict(color="#ffffff", width=2, dash="solid"),
-        marker=dict(size=8, color="#ffffff",
-                    line=dict(width=2, color="#f7931a")),
-        hovertemplate="<b>%{x}</b><br>Actual: %{y:.1f}%<extra></extra>",
-    ))
-
-    # ── Target 1 diamonds (right Y axis) ──
+    # ── 3. Target 1 diamonds (right Y) ──
     fig.add_trace(go.Scatter(
         x=df_plot["name"],
         y=df_plot["target_pct"],
-        name="Target 1",
+        name="Target 1 %",
         yaxis="y2",
         mode="markers",
         marker=dict(symbol="diamond", size=10,
-                    color="#ffd700",
-                    line=dict(width=1.5, color="#ffd700")),
+                    color="#ffd699", line=dict(width=1.5, color="#ffd699")),
         hovertemplate="<b>%{x}</b><br>Target 1: %{y:.1f}%<extra></extra>",
     ))
 
-    # ── Target 2 diamonds (right Y axis) ──
+    # ── 4. Target 2 diamonds (right Y) ──
     fig.add_trace(go.Scatter(
         x=df_plot["name"],
         y=df_plot["target_pct_2"],
-        name="Target 2",
+        name="Target 2 %",
         yaxis="y2",
         mode="markers",
         marker=dict(symbol="diamond", size=10,
-                    color="#f7931a",
-                    line=dict(width=1.5, color="#f7931a")),
+                    color="#f7931a", line=dict(width=1.5, color="#f7931a")),
         hovertemplate="<b>%{x}</b><br>Target 2: %{y:.1f}%<extra></extra>",
     ))
 
-    # ── Target 3 diamonds (right Y axis) ──
+    # ── 5. Target 3 diamonds (right Y) ──
     fig.add_trace(go.Scatter(
         x=df_plot["name"],
         y=df_plot["target_pct_3"],
-        name="Target 3",
+        name="Target 3 %",
         yaxis="y2",
         mode="markers",
         marker=dict(symbol="diamond", size=12,
-                    color="#ff6b35",
-                    line=dict(width=1.5, color="#ff6b35")),
+                    color="#c4600a", line=dict(width=1.5, color="#c4600a")),
         hovertemplate="<b>%{x}</b><br>Target 3: %{y:.1f}%<extra></extra>",
     ))
 
-    # Zero line for P&L (yref="y" is the only valid value for add_hline)
-    fig.add_hline(y=0, line_color="#555555", line_width=1, line_dash="dot")
+    # Zero line for P&L
+    fig.add_hline(y=0, line_color="#aaaaaa", line_width=1,
+                  line_dash="dot", yref="y")
 
-    # Total P&L annotation
+    # Total P&L title
     total_pnl = df_plot["gain_usd"].sum()
     sign = "+" if total_pnl >= 0 else ""
-    color = "#00d4aa" if total_pnl >= 0 else "#ff6b35"
+    pnl_color = "#00d4aa" if total_pnl >= 0 else "#ff6b35"
+
+    # Y axes range
+    max_alloc = max(
+        df_plot[["target_pct", "target_pct_2", "target_pct_3", "alloc_pct"]]
+        .max().max() * 1.25, 15
+    )
 
     fig.update_layout(
         title=dict(
             text=(
-                f"P&L + Allocation Overview  "
-                f"<span style='font-size:12px;color:{color};'>"
+                f"P&L + Allocation vs Targets  "
+                f"<span style='font-size:12px;color:{pnl_color};'>"
                 f"Total P&L: {sign}${total_pnl:,.0f}</span>"
             ),
             font=dict(color="#f7931a", size=14, family="IBM Plex Mono"),
         ),
-        paper_bgcolor="#0f0f0f",
-        plot_bgcolor="#141414",
-        font=dict(family="IBM Plex Mono", color="#888888", size=11),
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#fafafa",
+        font=dict(family="IBM Plex Mono", color="#555555", size=11),
         margin=dict(t=60, b=90, l=70, r=70),
-        height=420,
-        barmode="group",
+        height=440,
+        barmode="overlay",
         xaxis=dict(
             tickangle=-35,
-            gridcolor="#222222",
-            color="#666666",
-            tickfont=dict(color="#888888", size=11),
+            gridcolor="#eeeeee",
+            color="#888888",
+            tickfont=dict(color="#555555", size=11),
         ),
         yaxis=dict(
             title="P&L (USD)",
@@ -1173,7 +1187,7 @@ def combo_pnl_allocation_chart(df):
             tickfont=dict(color="#00d4aa"),
             tickprefix="$",
             tickformat=",.0f",
-            gridcolor="#222222",
+            gridcolor="#eeeeee",
             zeroline=False,
             side="left",
         ),
@@ -1186,16 +1200,13 @@ def combo_pnl_allocation_chart(df):
             side="right",
             gridcolor="rgba(0,0,0,0)",
             zeroline=False,
-            range=[0, max(
-                df_plot[["target_pct", "target_pct_2", "target_pct_3", "alloc_pct"]].max().max() * 1.3,
-                10
-            )],
+            range=[0, max_alloc],
         ),
         legend=dict(
-            font=dict(size=11, color="#888888"),
+            font=dict(size=11, color="#555555"),
             bgcolor="rgba(0,0,0,0)",
             orientation="h",
-            y=-0.22,
+            y=-0.2,
             x=0,
         ),
     )
