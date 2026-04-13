@@ -2773,34 +2773,6 @@ def main():
 </div>
 """, unsafe_allow_html=True)
 
-    st.markdown("""
-<div class="mobile-hint" style="display:none;">
-    <div style="
-        background: linear-gradient(135deg, #1a1a1a, #222);
-        border: 1px solid #f7931a;
-        border-radius: 10px;
-        padding: 10px 16px;
-        margin-bottom: 12px;
-        font-family: 'IBM Plex Mono', monospace;
-        font-size: 11px;
-        color: #f7931a;
-        text-align: center;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-    ">
-        <span style="font-size:16px;">☰</span>
-        Tap top-left arrow to open Portfolio Settings
-    </div>
-</div>
-<style>
-@media (max-width: 768px) {
-    .mobile-hint { display: block !important; }
-}
-</style>
-""", unsafe_allow_html=True)
-
     # ── Fetch prices ──
     col_ref, col_btn = st.columns([6, 1])
     with col_btn:
