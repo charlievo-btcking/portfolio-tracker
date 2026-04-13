@@ -3565,6 +3565,7 @@ def main():
         _vol_data = {}
 
     # Row 1: Pie (left) + Risk/Reward scatter (right)
+    # NOTE: bar_chart and waterfall_pnl_chart are NOT rendered here
     ch1, ch2 = st.columns(2)
     with ch1:
         try:
