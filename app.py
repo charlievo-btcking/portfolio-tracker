@@ -1245,8 +1245,13 @@ def generate_holdings_table(display_df, df):
         "<style>"
         "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=IBM+Plex+Mono:wght@400;600;700&display=swap');"
         ".holdings-row:hover td:not(.target-hit) { background: #1a1a1a !important; }"
+        "@media (max-width: 768px) {"
+        "  .holdings-table { overflow-x: auto !important; -webkit-overflow-scrolling: touch !important; }"
+        "  .holdings-table table { min-width: 900px !important; }"
+        "  .holdings-table td, .holdings-table th { padding: 8px 6px !important; font-size: 11px !important; }"
+        "}"
         "</style>"
-        '<div class="holdings-table" style="width:100%;overflow:visible;">'
+        '<div class="holdings-table" style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;">'
         '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:12px;">'
         "<thead>"
         f'<tr style="background:linear-gradient(135deg,#1a1a1a,#222);border-bottom:2px solid #f7931a;">'
@@ -2669,27 +2674,34 @@ def main():
     st.markdown("""
 <style>
 @media (max-width: 768px) {
+    /* Hide sidebar completely off-screen on mobile */
     [data-testid="stSidebar"] {
-        transform: translateX(-100%);
-        transition: transform 0.3s ease;
+        transform: translateX(-100%) !important;
+        position: fixed !important;
+        z-index: 999 !important;
+        width: 85vw !important;
+        max-width: 320px !important;
     }
     [data-testid="stSidebar"][aria-expanded="true"] {
-        transform: translateX(0);
+        transform: translateX(0) !important;
     }
+    /* Hide the sidebar collapse button label text */
+    [data-testid="collapsedControl"] {
+        display: none !important;
+    }
+    /* Main content full width on mobile */
     .main .block-container {
-        padding-left: 1rem !important;
-        padding-right: 1rem !important;
-        max-width: 100% !important;
+        padding-left: 0.75rem !important;
+        padding-right: 0.75rem !important;
+        max-width: 100vw !important;
+        overflow-x: hidden !important;
     }
     .metric-card {
-        padding: 16px !important;
-        min-height: 100px !important;
-    }
-    .metric-row {
-        flex-direction: column !important;
+        padding: 12px !important;
+        min-height: 80px !important;
     }
     .section-title {
-        font-size: 11px !important;
+        font-size: 10px !important;
     }
     .desktop-only {
         display: none !important;
@@ -2735,11 +2747,24 @@ def main():
 """, unsafe_allow_html=True)
 
     st.markdown("""
-<div style="display:none;" class="mobile-hint">
-    <div style="text-align:center; padding:8px; background:#1a1a1a;
-                border-radius:8px; font-family:'IBM Plex Mono';
-                font-size:11px; color:#666; margin-bottom:12px;">
-        ☰ Tap top-left to open settings
+<div class="mobile-hint" style="display:none;">
+    <div style="
+        background: linear-gradient(135deg, #1a1a1a, #222);
+        border: 1px solid #f7931a;
+        border-radius: 10px;
+        padding: 10px 16px;
+        margin-bottom: 12px;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 11px;
+        color: #f7931a;
+        text-align: center;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    ">
+        <span style="font-size:16px;">☰</span>
+        Tap top-left arrow to open Portfolio Settings
     </div>
 </div>
 <style>
