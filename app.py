@@ -199,7 +199,6 @@ html, body, [class*="css"] {
     font-size: 13px !important;
     text-transform: uppercase;
     letter-spacing: 2px;
-    border-bottom: 1px solid #333;
     padding-bottom: 12px;
     margin-bottom: 16px;
 }
