@@ -1062,153 +1062,6 @@ def waterfall_pnl_chart(df):
     return fig
 
 
-def combo_pnl_allocation_chart(df):
-    """
-    Combo chart: P&L bars (left Y) + Actual % line + Target diamonds (right Y).
-    Shows correlation between P&L and portfolio weight at a glance.
-    """
-    df_plot = df[df["type"] != "cash"].copy().reset_index(drop=True)
-
-    bar_colors = [
-        "#00d4aa" if v >= 0 else "#ff6b35"
-        for v in df_plot["gain_usd"]
-    ]
-
-    fig = go.Figure()
-
-    # ── P&L Bars (left Y axis) ──
-    fig.add_trace(go.Bar(
-        x=df_plot["name"],
-        y=df_plot["gain_usd"],
-        name="P&L (USD)",
-        yaxis="y1",
-        marker=dict(color=bar_colors, opacity=0.85, line=dict(width=0)),
-        text=[
-            f"{'+'if v>=0 else ''}${v:,.0f}"
-            for v in df_plot["gain_usd"]
-        ],
-        textposition="outside",
-        textfont=dict(size=10, family="IBM Plex Mono", color="#888888"),
-        hovertemplate="<b>%{x}</b><br>P&L: %{text}<extra></extra>",
-    ))
-
-    # ── Actual Allocation Line (right Y axis) ──
-    fig.add_trace(go.Scatter(
-        x=df_plot["name"],
-        y=df_plot["alloc_pct"],
-        name="Actual %",
-        yaxis="y2",
-        mode="lines+markers",
-        line=dict(color="#ffffff", width=2, dash="solid"),
-        marker=dict(size=8, color="#ffffff",
-                    line=dict(width=2, color="#f7931a")),
-        hovertemplate="<b>%{x}</b><br>Actual: %{y:.1f}%<extra></extra>",
-    ))
-
-    # ── Target 1 diamonds (right Y axis) ──
-    fig.add_trace(go.Scatter(
-        x=df_plot["name"],
-        y=df_plot["target_pct"],
-        name="Target 1",
-        yaxis="y2",
-        mode="markers",
-        marker=dict(symbol="diamond", size=10,
-                    color="#ffd700",
-                    line=dict(width=1.5, color="#ffd700")),
-        hovertemplate="<b>%{x}</b><br>Target 1: %{y:.1f}%<extra></extra>",
-    ))
-
-    # ── Target 2 diamonds (right Y axis) ──
-    fig.add_trace(go.Scatter(
-        x=df_plot["name"],
-        y=df_plot["target_pct_2"],
-        name="Target 2",
-        yaxis="y2",
-        mode="markers",
-        marker=dict(symbol="diamond", size=10,
-                    color="#f7931a",
-                    line=dict(width=1.5, color="#f7931a")),
-        hovertemplate="<b>%{x}</b><br>Target 2: %{y:.1f}%<extra></extra>",
-    ))
-
-    # ── Target 3 diamonds (right Y axis) ──
-    fig.add_trace(go.Scatter(
-        x=df_plot["name"],
-        y=df_plot["target_pct_3"],
-        name="Target 3",
-        yaxis="y2",
-        mode="markers",
-        marker=dict(symbol="diamond", size=12,
-                    color="#ff6b35",
-                    line=dict(width=1.5, color="#ff6b35")),
-        hovertemplate="<b>%{x}</b><br>Target 3: %{y:.1f}%<extra></extra>",
-    ))
-
-    # Zero line for P&L
-    fig.add_hline(y=0, line_color="#555555",
-                  line_width=1, line_dash="dot")
-
-    # Total P&L annotation
-    total_pnl = df_plot["gain_usd"].sum()
-    sign = "+" if total_pnl >= 0 else ""
-    color = "#00d4aa" if total_pnl >= 0 else "#ff6b35"
-
-    fig.update_layout(
-        title=dict(
-            text=(
-                f"P&L + Allocation Overview  "
-                f"<span style='font-size:12px;color:{color};'>"
-                f"Total P&L: {sign}${total_pnl:,.0f}</span>"
-            ),
-            font=dict(color="#f7931a", size=14, family="IBM Plex Mono"),
-        ),
-        paper_bgcolor="#0f0f0f",
-        plot_bgcolor="#141414",
-        font=dict(family="IBM Plex Mono", color="#888888", size=11),
-        margin=dict(t=60, b=90, l=70, r=70),
-        height=420,
-        barmode="group",
-        xaxis=dict(
-            tickangle=-35,
-            gridcolor="#222222",
-            color="#666666",
-            tickfont=dict(color="#888888", size=11),
-        ),
-        yaxis=dict(
-            title="P&L (USD)",
-            titlefont=dict(color="#00d4aa"),
-            tickfont=dict(color="#00d4aa"),
-            tickprefix="$",
-            tickformat=",.0f",
-            gridcolor="#222222",
-            zeroline=False,
-            side="left",
-        ),
-        yaxis2=dict(
-            title="Allocation %",
-            titlefont=dict(color="#f7931a"),
-            tickfont=dict(color="#f7931a"),
-            ticksuffix="%",
-            overlaying="y",
-            side="right",
-            gridcolor="rgba(0,0,0,0)",
-            zeroline=False,
-            range=[0, max(
-                df_plot[["target_pct", "target_pct_2", "target_pct_3", "alloc_pct"]].max().max() * 1.3,
-                10
-            )],
-        ),
-        legend=dict(
-            font=dict(size=11, color="#888888"),
-            bgcolor="rgba(0,0,0,0)",
-            orientation="h",
-            y=-0.22,
-            x=0,
-        ),
-    )
-    return fig
-
-
 def risk_reward_chart(df, vol_data: dict = None):
     """
     Risk/Reward scatter.
@@ -3502,17 +3355,23 @@ def main():
     # ── Charts ──
     st.markdown('<div class="section-title">Allocation Analysis</div>', unsafe_allow_html=True)
 
-    _vol_data = fetch_all_30d_vols()
-
     ch1, ch2 = st.columns(2)
     with ch1:
         st.plotly_chart(pie_chart(df), use_container_width=True)
     with ch2:
-        st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
-                        use_container_width=True)
+        st.plotly_chart(bar_chart(df), use_container_width=True)
 
-    # Full-width combo chart
-    st.plotly_chart(combo_pnl_allocation_chart(df), use_container_width=True)
+    ch3, ch4 = st.columns(2)
+    with ch3:
+        st.plotly_chart(waterfall_pnl_chart(df), use_container_width=True)
+    with ch4:
+        # Reuse vol_data if already fetched by Crypto Health Monitor,
+        # otherwise fetch now
+        if "vol_data" not in dir():
+            _vol_data = fetch_all_30d_vols()
+        else:
+            _vol_data = vol_data
+        st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data), use_container_width=True)
 
     # ── PnL History ──
     st.markdown('<div class="section-title">PnL History (30 Days)</div>',
