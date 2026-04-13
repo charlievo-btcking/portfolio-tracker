@@ -2935,7 +2935,7 @@ def main():
     # Generate HTML table with cell-level styling
     html_table = generate_holdings_table(display_df, df)
     num_rows = len(df)
-    table_height = 46 + (num_rows * 53)
+    table_height = 52 + (num_rows * 57)
     components.html(html_table, height=table_height, scrolling=False)
     st.markdown(
         '<style>iframe{display:block;}</style>'
