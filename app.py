@@ -706,6 +706,11 @@ def fetch_prices_7d(holdings_tuple) -> dict:
         "ONDO": "ONDO-USD",
         "BTC":  "BTC-USD",
         "ETH":  "ETH-USD",
+        "IBIT": "IBIT",
+        "ETHA": "ETHA",
+        "GLD":  "GLD",
+        "MSFT": "MSFT",
+        "NVDA": "NVDA",
     }
     prices_7d = {}
 
@@ -762,7 +767,10 @@ def calc_7d_pnl(df, prices_7d) -> tuple[float, float, str]:
 
     pnl_usd  = total_now - total_7d
     pnl_pct  = (pnl_usd / total_7d * 100) if total_7d > 0 else 0.0
-    coverage = f"{covered}/{total_non_cash} assets (excl. cash)"
+    if covered == total_non_cash:
+        coverage = f"All {covered} assets"
+    else:
+        coverage = f"{covered}/{total_non_cash} assets tracked"
     return pnl_usd, pnl_pct, coverage
 
 
