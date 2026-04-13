@@ -1002,18 +1002,6 @@ def waterfall_pnl_chart(df):
         hovertemplate="<b>%{x}</b><br>P&L: %{text}<extra></extra>",
     ))
 
-    # ── Actual % line (right Y) ──
-    fig.add_trace(go.Scatter(
-        x=df_plot["name"],
-        y=df_plot["alloc_pct"],
-        name="Actual %",
-        yaxis="y2",
-        mode="lines+markers",
-        line=dict(color="#cccccc", width=1.5, dash="dot"),
-        marker=dict(size=6, color="#cccccc"),
-        hovertemplate="<b>%{x}</b><br>Actual: %{y:.1f}%<extra></extra>",
-    ))
-
     # ── Target 1 diamonds (right Y) ──
     fig.add_trace(go.Scatter(
         x=df_plot["name"],
