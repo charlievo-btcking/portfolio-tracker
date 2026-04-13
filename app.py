@@ -353,10 +353,6 @@ def _load_and_fix_local() -> dict:
                 elif ticker in KNOWN_ETFS and h.get("type") != "etf":
                     h["type"] = "etf"
                     dirty = True
-                for key in ["target_pct", "target_pct_2", "target_pct_3"]:
-                    if h.get(key, 0) > 50:
-                        h[key] = 0.0
-                        dirty = True
             if "trades" not in data:
                 data["trades"] = []
                 dirty = True
@@ -740,9 +736,11 @@ def fetch_prices_7d(holdings_tuple) -> dict:
             if len(close) < 2:
                 continue
 
-            # Use the earliest available price in the window
-            # as the "7 days ago" reference price
-            prices_7d[ticker] = float(close.iloc[0])
+            # Use price closest to 7 trading days ago
+            # iloc[0] is ~12 days ago, we want ~7 days ago
+            # With 12d window, 7d ago is roughly index -7 from end
+            target_idx = max(0, len(close) - 8)  # 7 trading days back
+            prices_7d[ticker] = float(close.iloc[target_idx])
 
         except Exception:
             continue
@@ -788,7 +786,10 @@ def build_holdings_df(holdings, prices, usdcad):
             # Cash stored in USD equivalent
             price_usd = 1.0
         else:
-            price_usd = prices.get(ticker, acb_usd)  # fallback to ACB if fetch fails
+            price_usd = prices.get(ticker)
+            if price_usd is None or price_usd <= 0:
+                price_usd = acb_usd  # fallback only if truly missing
+            price_usd = float(price_usd)
 
         value_usd  = qty * price_usd
         value_cad  = value_usd * usdcad
@@ -2250,7 +2251,26 @@ def fetch_all_ath() -> dict:
     Fetch ATH change % per coin individually to avoid CoinGecko 429 rate limit.
     Uses /coins/{id} endpoint which is more stable than /coins/markets batch.
     """
+    # Try batch first (fast path)
     result = {}
+    try:
+        all_ids = ",".join(e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values())
+        resp = requests.get(
+            "https://api.coingecko.com/api/v3/coins/markets",
+            params={"vs_currency": "usd", "ids": all_ids, "per_page": 10,
+                    "sparkline": "false"},
+            timeout=10,
+        )
+        if resp.status_code == 200:
+            for coin in resp.json():
+                result[coin["id"]] = coin.get("ath_change_percentage")
+            # If all coins fetched successfully, return early
+            all_ids_list = [e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values()]
+            if all(result.get(cg_id) is not None for cg_id in all_ids_list):
+                return result
+    except Exception:
+        pass
+    # Fallback to per-coin loop for any missing...
     all_entries = list(HEALTH_MONITOR_MAP.values())
 
     for entry in all_entries:
@@ -2258,7 +2278,7 @@ def fetch_all_ath() -> dict:
         if result.get(cg_id) is not None:
             continue  # already fetched from batch
         fetched = False
-        time.sleep(6)  # longer delay to avoid 429
+        time.sleep(2)
 
         # Attempt 1: /coins/{id} full market data
         for attempt in range(2):
@@ -2313,10 +2333,10 @@ def fetch_etf_netflow() -> dict:
     import re
 
     pages = {
-        "bitcoin":  "https://farside.co.uk/bitcoin-etf-flow-all-data/",
-        "ethereum": "https://farside.co.uk/ethereum-etf-flow-all-data/",
-        "solana":   "https://farside.co.uk/sol/",
-        # chainlink ETF too new — no Farside page yet, skip
+        "bitcoin":   "https://farside.co.uk/bitcoin-etf-flow-all-data/",
+        "ethereum":  "https://farside.co.uk/ethereum-etf-flow-all-data/",
+        "solana":    "https://farside.co.uk/sol/",
+        "chainlink": "https://farside.co.uk/link/",
     }
     headers = {
         "User-Agent": (
@@ -2328,7 +2348,6 @@ def fetch_etf_netflow() -> dict:
         "Accept-Language": "en-US,en;q=0.9",
     }
     result = {}
-    result["chainlink"] = None  # no Farside page yet
 
     for cg_id, url in pages.items():
         try:
@@ -2487,12 +2506,12 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
 
         # Funding rate
         if fr is not None:
-            if fr > 0.005:            ffg, fbg, tip = "#007a5e", "#d4f5ee", ""
-            elif fr > 0.001:          ffg, fbg, tip = "#8a6d00", "#fff8cc", ""
-            elif fr >= -0.001:        ffg, fbg, tip = "#8a6d00", "#fff8cc", ""
-            elif fr >= -0.005:        ffg, fbg, tip = "#1a5276", "#d6eaf8", ""
-            else:                     ffg, fbg, tip = "#1a5276", "#aed6f1", ""
-            fr_html = _health_badge(f"{fr:+.4f}%{tip}", fbg, ffg)
+            if fr > 0.01:             ffg, fbg = "#cc3300", "#ffe0d4"  # very high — warning red
+            elif fr > 0.005:          ffg, fbg = "#8a6d00", "#fff8cc"  # elevated — yellow
+            elif fr >= -0.002:        ffg, fbg = "#007a5e", "#d4f5ee"  # neutral — green
+            elif fr >= -0.008:        ffg, fbg = "#2255cc", "#e8f0ff"  # slightly negative — blue
+            else:                     ffg, fbg = "#1a5276", "#aed6f1"  # very negative — dark blue
+            fr_html = _health_badge(f"{fr:+.4f}%", fbg, ffg)
         else:
             fr_html = NA
 
