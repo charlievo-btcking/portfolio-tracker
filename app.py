@@ -1146,7 +1146,7 @@ def combo_pnl_allocation_chart(df):
 
     # Zero line for P&L
     fig.add_hline(y=0, line_color="#555555",
-                  line_width=1, line_dash="dot", yref="y1")
+                  line_width=1, line_dash="dot")
 
     # Total P&L annotation
     total_pnl = df_plot["gain_usd"].sum()
