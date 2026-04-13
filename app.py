@@ -1428,6 +1428,19 @@ def generate_holdings_table(display_df, df):
             });
         });
     })();
+    (function() {
+        function reportHeight() {
+            const el = document.querySelector('.holdings-table');
+            if (!el) return;
+            const h = el.getBoundingClientRect().height;
+            document.body.style.height = h + 'px';
+            document.documentElement.style.height = h + 'px';
+        }
+        reportHeight();
+        window.addEventListener('load', reportHeight);
+        setTimeout(reportHeight, 300);
+        setTimeout(reportHeight, 800);
+    })();
     </script>"""
 
     return html
@@ -2920,9 +2933,7 @@ def main():
     # Generate HTML table with cell-level styling
     html_table = generate_holdings_table(display_df, df)
     num_rows = len(df)
-    row_height = 58
-    header_height = 58
-    table_height = header_height + (num_rows * row_height) + 20
+    table_height = 58 + (num_rows * 56) + 16
     components.html(html_table, height=table_height, scrolling=False)
 
     st.markdown(f'<div class="update-time">Last updated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} · Auto-refresh every 60s</div>',
