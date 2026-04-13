@@ -3500,23 +3500,26 @@ def main():
     except Exception:
         _vol_data = {}
 
+    # Row 1: Pie (left) + Risk/Reward (right)
     ch1, ch2 = st.columns(2)
     with ch1:
         try:
             st.plotly_chart(pie_chart(df), use_container_width=True)
         except Exception as e:
-            st.warning(f"Pie chart error: {e}")
+            st.caption(f"Chart unavailable: {e}")
     with ch2:
         try:
             st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
                             use_container_width=True)
         except Exception as e:
-            st.warning(f"Risk/Reward chart error: {e}")
+            st.caption(f"Chart unavailable: {e}")
 
+    # Row 2: Full-width combo (P&L bars + Allocation % line + Targets)
+    # This replaces both bar_chart and waterfall_pnl_chart
     try:
         st.plotly_chart(combo_pnl_allocation_chart(df), use_container_width=True)
     except Exception as e:
-        st.warning(f"Combo chart error: {e}")
+        st.caption(f"Chart unavailable: {e}")
 
     # ── PnL History ──
     st.markdown('<div class="section-title">PnL History (30 Days)</div>',
