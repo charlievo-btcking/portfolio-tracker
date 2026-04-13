@@ -978,6 +978,203 @@ def bar_chart(df):
     )
     return fig
 
+def waterfall_pnl_chart(df):
+    """Waterfall chart showing P&L contribution by asset."""
+    df_plot = df[df["type"] != "cash"].copy()
+    df_plot = df_plot.sort_values("gain_usd", ascending=True).reset_index(drop=True)
+
+    colors = []
+    for val in df_plot["gain_usd"]:
+        if val >= 0:
+            colors.append("#00d4aa")   # green — profit
+        else:
+            colors.append("#ff6b35")   # orange — loss
+
+    # Format labels
+    labels = []
+    for val in df_plot["gain_usd"]:
+        sign = "+" if val >= 0 else ""
+        labels.append(f"{sign}${val:,.0f}")
+
+    fig = go.Figure()
+
+    fig.add_trace(go.Bar(
+        x=df_plot["name"],
+        y=df_plot["gain_usd"],
+        marker=dict(
+            color=colors,
+            line=dict(width=0),
+            opacity=0.9,
+        ),
+        text=labels,
+        textposition="outside",
+        textfont=dict(
+            family="IBM Plex Mono",
+            size=11,
+            color="#cccccc",
+        ),
+        hovertemplate=(
+            "<b>%{x}</b><br>"
+            "P&L: %{text}<br>"
+            "<extra></extra>"
+        ),
+    ))
+
+    # Add zero line
+    fig.add_hline(
+        y=0,
+        line_color="#555555",
+        line_width=1.5,
+        line_dash="dot",
+    )
+
+    # Total annotation
+    total_pnl = df_plot["gain_usd"].sum()
+    sign = "+" if total_pnl >= 0 else ""
+    total_color = "#00d4aa" if total_pnl >= 0 else "#ff6b35"
+
+    fig.update_layout(
+        title=dict(
+            text=f"P&L by Asset  <span style='font-size:13px;color:{total_color}'>"
+                 f"Total: {sign}${total_pnl:,.0f}</span>",
+            font=dict(color="#f7931a", size=14, family="IBM Plex Mono"),
+        ),
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#fafafa",
+        font=dict(family="IBM Plex Mono", color="#555555", size=11),
+        margin=dict(t=60, b=80, l=70, r=30),
+        height=400,
+        xaxis=dict(
+            tickangle=-35,
+            gridcolor="#eeeeee",
+            color="#888888",
+            tickfont=dict(color="#555555", size=11),
+        ),
+        yaxis=dict(
+            gridcolor="#eeeeee",
+            color="#888888",
+            tickprefix="$",
+            tickformat=",.0f",
+            zeroline=False,
+        ),
+        showlegend=False,
+    )
+    return fig
+
+
+def risk_reward_chart(df, prices_7d=None):
+    """
+    Risk/Reward scatter plot.
+    X = 30-day volatility proxy (|gain_pct| as rough risk measure, or actual vol).
+    Y = gain_pct (return since purchase).
+    Each dot = one asset, sized by portfolio value.
+    """
+    df_plot = df[(df["type"] != "cash") & (df["qty"] > 0)].copy()
+
+    # Use gain_pct as return (Y axis)
+    # Use abs(gain_pct) as volatility proxy for now (X axis)
+    df_plot["vol_proxy"] = df_plot["gain_pct"].abs()
+
+    ASSET_COLORS = {
+        "stock": "#4a9eff",
+        "etf":   "#ffd700",
+        "crypto": "#f7931a",
+        "cash":  "#00d4aa",
+    }
+
+    fig = go.Figure()
+
+    for atype in ["stock", "etf", "crypto"]:
+        sub = df_plot[df_plot["type"] == atype]
+        if sub.empty:
+            continue
+
+        color = ASSET_COLORS.get(atype, "#888888")
+        type_label = {"stock": "Stock", "etf": "ETF", "crypto": "Crypto"}.get(atype, atype)
+
+        fig.add_trace(go.Scatter(
+            x=sub["vol_proxy"],
+            y=sub["gain_pct"],
+            mode="markers+text",
+            name=type_label,
+            text=sub["name"],
+            textposition="top center",
+            textfont=dict(size=11, family="IBM Plex Mono", color="#333333"),
+            marker=dict(
+                size=(sub["value_usd"] / sub["value_usd"].max() * 35 + 12).clip(12, 48),
+                color=color,
+                opacity=0.85,
+                line=dict(width=2, color="#ffffff"),
+            ),
+            customdata=list(zip(
+                sub["value_usd"],
+                sub["gain_usd"],
+                sub["alloc_pct"],
+            )),
+            hovertemplate=(
+                "<b>%{text}</b><br>"
+                "Return: %{y:+.1f}%<br>"
+                "Risk proxy: %{x:.1f}%<br>"
+                "Value: $%{customdata[0]:,.0f}<br>"
+                "P&L: $%{customdata[1]:+,.0f}<br>"
+                "Allocation: %{customdata[2]:.1f}%"
+                "<extra></extra>"
+            ),
+        ))
+
+    # Quadrant lines at y=0
+    fig.add_hline(y=0, line_color="#aaaaaa", line_width=1, line_dash="dot")
+
+    # Quadrant labels
+    fig.add_annotation(
+        x=0.98, y=0.98, xref="paper", yref="paper",
+        text="🟢 High return", showarrow=False,
+        font=dict(size=10, color="#00a878", family="IBM Plex Mono"),
+        xanchor="right", yanchor="top",
+    )
+    fig.add_annotation(
+        x=0.98, y=0.02, xref="paper", yref="paper",
+        text="🔴 High loss", showarrow=False,
+        font=dict(size=10, color="#cc3300", family="IBM Plex Mono"),
+        xanchor="right", yanchor="bottom",
+    )
+
+    fig.update_layout(
+        title=dict(
+            text="Risk / Reward by Asset  "
+                 "<span style='font-size:11px;color:#888;'>"
+                 "(bubble size = portfolio weight)</span>",
+            font=dict(color="#f7931a", size=14, family="IBM Plex Mono"),
+        ),
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#fafafa",
+        font=dict(family="IBM Plex Mono", color="#555555", size=11),
+        margin=dict(t=60, b=60, l=70, r=30),
+        height=440,
+        xaxis=dict(
+            title="Risk Proxy (|Return since purchase|%)",
+            gridcolor="#eeeeee",
+            color="#888888",
+            ticksuffix="%",
+            zeroline=False,
+        ),
+        yaxis=dict(
+            title="Return since purchase (%)",
+            gridcolor="#eeeeee",
+            color="#888888",
+            ticksuffix="%",
+            zeroline=False,
+        ),
+        legend=dict(
+            font=dict(size=11, color="#555555"),
+            bgcolor="rgba(0,0,0,0)",
+            orientation="h",
+            y=-0.12,
+        ),
+    )
+    return fig
+
+
 def actual_vs_fixed_bar_chart(df):
     df_chart = df[df["type"] != "cash"].copy()
     df_chart = df_chart.sort_values("alloc_pct", ascending=True)
@@ -3101,11 +3298,18 @@ def main():
 
     # ── Charts ──
     st.markdown('<div class="section-title">Allocation Analysis</div>', unsafe_allow_html=True)
+
     ch1, ch2 = st.columns(2)
     with ch1:
         st.plotly_chart(pie_chart(df), use_container_width=True)
     with ch2:
         st.plotly_chart(bar_chart(df), use_container_width=True)
+
+    ch3, ch4 = st.columns(2)
+    with ch3:
+        st.plotly_chart(waterfall_pnl_chart(df), use_container_width=True)
+    with ch4:
+        st.plotly_chart(risk_reward_chart(df), use_container_width=True)
 
     # ── PnL History ──
     st.markdown('<div class="section-title">PnL History (30 Days)</div>',
