@@ -2863,7 +2863,7 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
     return d
 
 
-@st.cache_data(ttl=600)
+@st.cache_data(ttl=1800)
 def fetch_all_ath() -> dict:
     """
     Fetch ATH change % per coin individually to avoid CoinGecko 429 rate limit.
@@ -2896,7 +2896,7 @@ def fetch_all_ath() -> dict:
         if result.get(cg_id) is not None:
             continue  # already fetched from batch
         fetched = False
-        time.sleep(2)
+        time.sleep(1)
 
         # Attempt 1: /coins/{id} full market data
         for attempt in range(2):
@@ -2920,7 +2920,7 @@ def fetch_all_ath() -> dict:
                     fetched = True
                     break
                 elif resp.status_code == 429:
-                    time.sleep(3)
+                    time.sleep(8)  # longer backoff for rate limit
             except Exception:
                 break
 
@@ -2951,11 +2951,11 @@ def fetch_etf_netflow() -> dict:
     import re
 
     pages = {
-        "bitcoin":   "https://farside.co.uk/bitcoin-etf-flow-all-data/",
-        "ethereum":  "https://farside.co.uk/ethereum-etf-flow-all-data/",
-        "solana":    "https://farside.co.uk/sol/",
-        "chainlink": "https://farside.co.uk/link/",
+        "bitcoin":  "https://farside.co.uk/bitcoin-etf-flow-all-data/",
+        "ethereum": "https://farside.co.uk/ethereum-etf-flow-all-data/",
+        "solana":   "https://farside.co.uk/sol/",
     }
+    result = {"chainlink": None}  # no page yet
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -2965,8 +2965,6 @@ def fetch_etf_netflow() -> dict:
         "Accept": "text/html,application/xhtml+xml",
         "Accept-Language": "en-US,en;q=0.9",
     }
-    result = {}
-
     for cg_id, url in pages.items():
         try:
             resp = requests.get(url, headers=headers, timeout=12)
@@ -3005,14 +3003,17 @@ def fetch_etf_netflow() -> dict:
 
                 # Last cell = Total column
                 total_raw = cleaned[-1]
-                if not total_raw or total_raw in ('-', '—', ''):
+                if not total_raw or total_raw in ('-', '—', '', '0', '0.0'):
                     continue
                 total_raw = total_raw.replace(',', '').replace(' ', '')
                 if total_raw.startswith('(') and total_raw.endswith(')'):
                     total_raw = '-' + total_raw[1:-1]
                 try:
-                    last_total = float(total_raw)
-                    break  # found most recent date row
+                    val = float(total_raw)
+                    if val == 0.0:
+                        continue  # skip zero rows — likely not yet updated
+                    last_total = val
+                    break
                 except ValueError:
                     continue
 
