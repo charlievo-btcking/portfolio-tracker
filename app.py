@@ -2122,7 +2122,7 @@ def sidebar_editor(portfolio, prices):
                                          min_value=0.0, max_value=100.0, key=f"f{i}", format="%.1f")
                 price = prices.get(h["ticker"], 0)
 
-                # ── Quantity (primary input) ──
+                # ── Input 1: Quantity ──
                 qty = st.number_input(
                     "Quantity",
                     value=float(h["qty"]),
@@ -2131,56 +2131,39 @@ def sidebar_editor(portfolio, prices):
                     format="%.4f",
                 )
 
-                # ── Total Cost = qty × acb (what you paid) ──
-                default_total_cost = float(h["qty"]) * float(h["acb_usd"])
-                total_cost_input = st.number_input(
+                # ── Input 2: Total Cost = money you actually paid ──
+                # Default = saved qty × saved acb (not market value)
+                default_cost = round(float(h["qty"]) * float(h["acb_usd"]), 2)
+                total_cost = st.number_input(
                     "Total Cost (USD)",
-                    value=round(default_total_cost, 2),
+                    value=default_cost,
                     min_value=0.0,
                     key=f"v{i}",
                     format="%.2f",
-                    help="Total amount paid for this position (qty × avg price)",
+                    help="Total money you paid to buy this position",
                 )
 
-                # Auto-calculate ACB = Total Cost / Quantity
-                if qty > 0 and total_cost_input > 0:
-                    acb = round(total_cost_input / qty, 6)
+                # ── Auto-calculate AVG Price ──
+                if qty > 0 and total_cost > 0:
+                    acb = round(total_cost / qty, 8)
                 else:
                     acb = float(h["acb_usd"])
 
-                # Show computed metrics
-                current_value = qty * price if price > 0 else total_cost_input
-                pnl_usd = current_value - total_cost_input
-                pnl_pct = (pnl_usd / total_cost_input * 100) if total_cost_input > 0 else 0.0
+                # ── Show computed metrics ──
+                current_value = qty * price if price > 0 else total_cost
+                pnl_usd = current_value - total_cost
+                pnl_pct = (pnl_usd / total_cost * 100) if total_cost > 0 else 0.0
                 pnl_sign = "+" if pnl_usd >= 0 else ""
                 pnl_icon = "🟢" if pnl_usd >= 0 else "🔴"
 
                 price_fmt = f"${price:,.4f}" if 0 < price < 1 else f"${price:,.2f}"
                 acb_fmt   = f"${acb:,.4f}"   if 0 < acb   < 1 else f"${acb:,.2f}"
-                val_fmt   = f"${current_value:,.2f}"
-
-                st.caption(f"Price: {price_fmt} · AVG Cost: {acb_fmt}")
-                st.caption(f"Value: {val_fmt} · P&L: {pnl_icon} {pnl_sign}${pnl_usd:,.2f} ({pnl_sign}{pnl_pct:.1f}%)")
-
-                # Optional: manual AVG price override
-                with st.expander("⚙️ Override AVG Price manually", expanded=False):
-                    acb_manual = st.number_input(
-                        "AVG Buy Price (USD)",
-                        value=float(h["acb_usd"]),
-                        min_value=0.0,
-                        key=f"acb_manual_{i}",
-                        format="%.6f",
-                        help="Enter your actual average purchase price directly",
-                    )
-                    if acb_manual > 0 and acb_manual != float(h["acb_usd"]):
-                        acb = acb_manual
-                        total_cost_override = qty * acb_manual
-                        pnl_usd = current_value - total_cost_override
-                        pnl_pct = (pnl_usd / total_cost_override * 100) if total_cost_override > 0 else 0.0
-                        pnl_sign = "+" if pnl_usd >= 0 else ""
-                        pnl_icon = "🟢" if pnl_usd >= 0 else "🔴"
-                        acb_fmt = f"${acb:,.6f}" if 0 < acb < 1 else f"${acb:,.2f}"
-                        st.caption(f"✓ Using manual AVG: {acb_fmt} · P&L: {pnl_icon} {pnl_sign}${pnl_usd:,.2f} ({pnl_sign}{pnl_pct:.1f}%)")
+                st.caption(f"Current price: {price_fmt}")
+                st.caption(f"AVG Price: {acb_fmt}")
+                st.caption(
+                    f"Market Value: ${current_value:,.2f} · "
+                    f"P&L: {pnl_icon} {pnl_sign}${pnl_usd:,.2f} ({pnl_sign}{pnl_pct:.1f}%)"
+                )
 
                 tgt    = st.number_input("Target % 1", value=float(h.get("target_pct", 0)),
                                          min_value=0.0, max_value=100.0, key=f"t{i}", format="%.1f")
@@ -2195,11 +2178,7 @@ def sidebar_editor(portfolio, prices):
                     for holding in fresh["holdings"]:
                         if holding["ticker"] == h["ticker"]:
                             holding["qty"]          = qty
-                            # Only update acb if user explicitly used the manual override
-                            manual_key = f"acb_manual_{i}"
-                            if manual_key in st.session_state and st.session_state[manual_key] > 0:
-                                holding["acb_usd"] = st.session_state[manual_key]
-                            # else: keep existing acb_usd from GSheet unchanged
+                            holding["acb_usd"]      = acb
                             holding["fixed_pct"]    = fixed
                             holding["target_pct"]   = tgt
                             holding["target_pct_2"] = tgt2
@@ -2209,9 +2188,12 @@ def sidebar_editor(portfolio, prices):
                     save_portfolio(fresh)
                     st.session_state["portfolio_cache"] = fresh
                     for key in [f"qty{i}", f"v{i}", f"f{i}", f"t{i}",
-                                f"t2{i}", f"t3{i}", f"acb_manual_{i}"]:
+                                f"t2{i}", f"t3{i}"]:
                         st.session_state.pop(key, None)
-                    st.success(f"✅ {h['ticker']} saved!")
+                    st.success(
+                        f"✅ {h['ticker']} saved! "
+                        f"Qty: {qty:.4f} · AVG: {acb_fmt}"
+                    )
                     st.rerun()
 
                 st.markdown("---")
