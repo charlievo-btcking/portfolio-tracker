@@ -2162,6 +2162,26 @@ def sidebar_editor(portfolio, prices):
                 st.caption(f"Price: {price_fmt} · AVG Cost: {acb_fmt}")
                 st.caption(f"Value: {val_fmt} · P&L: {pnl_icon} {pnl_sign}${pnl_usd:,.2f} ({pnl_sign}{pnl_pct:.1f}%)")
 
+                # Optional: manual AVG price override
+                with st.expander("⚙️ Override AVG Price manually", expanded=False):
+                    acb_manual = st.number_input(
+                        "AVG Buy Price (USD)",
+                        value=float(h["acb_usd"]),
+                        min_value=0.0,
+                        key=f"acb_manual_{i}",
+                        format="%.6f",
+                        help="Enter your actual average purchase price directly",
+                    )
+                    if acb_manual > 0 and acb_manual != float(h["acb_usd"]):
+                        acb = acb_manual
+                        total_cost_override = qty * acb_manual
+                        pnl_usd = current_value - total_cost_override
+                        pnl_pct = (pnl_usd / total_cost_override * 100) if total_cost_override > 0 else 0.0
+                        pnl_sign = "+" if pnl_usd >= 0 else ""
+                        pnl_icon = "🟢" if pnl_usd >= 0 else "🔴"
+                        acb_fmt = f"${acb:,.6f}" if 0 < acb < 1 else f"${acb:,.2f}"
+                        st.caption(f"✓ Using manual AVG: {acb_fmt} · P&L: {pnl_icon} {pnl_sign}${pnl_usd:,.2f} ({pnl_sign}{pnl_pct:.1f}%)")
+
                 tgt    = st.number_input("Target % 1", value=float(h.get("target_pct", 0)),
                                          min_value=0.0, max_value=100.0, key=f"t{i}", format="%.1f")
                 tgt2   = st.number_input("Target % 2", value=float(h.get("target_pct_2", 0)),
@@ -2175,7 +2195,11 @@ def sidebar_editor(portfolio, prices):
                     for holding in fresh["holdings"]:
                         if holding["ticker"] == h["ticker"]:
                             holding["qty"]          = qty
-                            holding["acb_usd"]      = acb
+                            # Only update acb if user explicitly used the manual override
+                            manual_key = f"acb_manual_{i}"
+                            if manual_key in st.session_state and st.session_state[manual_key] > 0:
+                                holding["acb_usd"] = st.session_state[manual_key]
+                            # else: keep existing acb_usd from GSheet unchanged
                             holding["fixed_pct"]    = fixed
                             holding["target_pct"]   = tgt
                             holding["target_pct_2"] = tgt2
@@ -2185,9 +2209,9 @@ def sidebar_editor(portfolio, prices):
                     save_portfolio(fresh)
                     st.session_state["portfolio_cache"] = fresh
                     for key in [f"qty{i}", f"v{i}", f"f{i}", f"t{i}",
-                                f"t2{i}", f"t3{i}"]:
+                                f"t2{i}", f"t3{i}", f"acb_manual_{i}"]:
                         st.session_state.pop(key, None)
-                    st.success(f"✅ {h['ticker']} saved! Qty: {qty:.4f} · AVG: {acb_fmt}")
+                    st.success(f"✅ {h['ticker']} saved!")
                     st.rerun()
 
                 st.markdown("---")
