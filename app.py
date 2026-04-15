@@ -310,11 +310,13 @@ KNOWN_ETFS   = {"GLD", "IAU", "GDX", "GDXJ", "SPY", "QQQ", "VTI",
                 "IBIT", "ETHA", "SGOL", "UGL", "NUGT"}
 # CoinGecko IDs for native crypto (NOT ETFs — those stay on yfinance)
 COINGECKO_MAP = {
-    "SOL":  "solana",
-    "LINK": "chainlink",
-    "ENA":  "ethena",
-    "WLD":  "worldcoin-wld",
-    "ONDO": "ondo-finance",
+    "SOL":   "solana",
+    "LINK":  "chainlink",
+    "ENA":   "ethena",
+    "WLD":   "worldcoin-wld",
+    "ONDO":  "ondo-finance",
+    "ROSE":  "oasis-network",
+    "PENGU": "pudgy-penguins",
 }
 
 # ─── Default portfolio ────────────────────────────────────────────────────────
@@ -699,18 +701,20 @@ def fetch_prices_7d(holdings_tuple) -> dict:
     holdings_tuple: tuple of (ticker, type) pairs
     """
     TICKER_MAP = {
-        "SOL":  "SOL-USD",
-        "LINK": "LINK-USD",
-        "ENA":  "ENA-USD",
-        "WLD":  "WLD-USD",
-        "ONDO": "ONDO-USD",
-        "BTC":  "BTC-USD",
-        "ETH":  "ETH-USD",
-        "IBIT": "IBIT",
-        "ETHA": "ETHA",
-        "GLD":  "GLD",
-        "MSFT": "MSFT",
-        "NVDA": "NVDA",
+        "SOL":   "SOL-USD",
+        "LINK":  "LINK-USD",
+        "ENA":   "ENA-USD",
+        "WLD":   "WLD-USD",
+        "ONDO":  "ONDO-USD",
+        "ROSE":  "ROSE-USD",
+        "PENGU": "PENGU-USD",
+        "BTC":   "BTC-USD",
+        "ETH":   "ETH-USD",
+        "IBIT":  "IBIT",
+        "ETHA":  "ETHA",
+        "GLD":   "GLD",
+        "MSFT":  "MSFT",
+        "NVDA":  "NVDA",
     }
     prices_7d = {}
 
@@ -3052,18 +3056,20 @@ def fetch_all_30d_vols() -> dict:
     """Compute 30d annualised volatility via yfinance using log returns."""
     TICKER_MAP = {
         # Crypto (native)
-        "SOL":  "SOL-USD",
-        "LINK": "LINK-USD",
-        "ENA":  "ENA-USD",
-        "WLD":  "WLD-USD",
-        "ONDO": "ONDO-USD",
+        "SOL":   "SOL-USD",
+        "LINK":  "LINK-USD",
+        "ENA":   "ENA-USD",
+        "WLD":   "WLD-USD",
+        "ONDO":  "ONDO-USD",
+        "ROSE":  "ROSE-USD",
+        "PENGU": "PENGU-USD",
         # ETFs (underlying crypto proxy)
-        "BTC":  "BTC-USD",    # proxy for IBIT
-        "ETH":  "ETH-USD",    # proxy for ETHA
+        "BTC":   "BTC-USD",    # proxy for IBIT
+        "ETH":   "ETH-USD",    # proxy for ETHA
         # Stocks & ETFs (direct ticker)
-        "MSFT": "MSFT",
-        "NVDA": "NVDA",
-        "GLD":  "GLD",
+        "MSFT":  "MSFT",
+        "NVDA":  "NVDA",
+        "GLD":   "GLD",
     }
     results = {}
     for symbol, yf_ticker in TICKER_MAP.items():
