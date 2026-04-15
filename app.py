@@ -2865,41 +2865,46 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
 
 @st.cache_data(ttl=1800)
 def fetch_all_ath() -> dict:
-    """
-    Fetch ATH change % per coin individually to avoid CoinGecko 429 rate limit.
-    Uses /coins/{id} endpoint which is more stable than /coins/markets batch.
-    """
-    # Try batch first (fast path)
+    """Fetch ATH change % for all monitored coins via CoinGecko."""
     result = {}
+
+    # Attempt 1: batch call (fastest)
     try:
         all_ids = ",".join(e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values())
         resp = requests.get(
             "https://api.coingecko.com/api/v3/coins/markets",
-            params={"vs_currency": "usd", "ids": all_ids, "per_page": 10,
-                    "sparkline": "false"},
-            timeout=10,
+            params={
+                "vs_currency": "usd",
+                "ids": all_ids,
+                "per_page": 10,
+                "sparkline": "false",
+            },
+            headers={"accept": "application/json"},
+            timeout=15,
         )
         if resp.status_code == 200:
             for coin in resp.json():
-                result[coin["id"]] = coin.get("ath_change_percentage")
-            # If all coins fetched successfully, return early
+                val = coin.get("ath_change_percentage")
+                if val is not None:
+                    result[coin["id"]] = val
+            # Check if all coins returned
             all_ids_list = [e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values()]
             if all(result.get(cg_id) is not None for cg_id in all_ids_list):
                 return result
+        elif resp.status_code == 429:
+            time.sleep(10)
     except Exception:
         pass
-    # Fallback to per-coin loop for any missing...
-    all_entries = list(HEALTH_MONITOR_MAP.values())
 
+    # Attempt 2: per-coin with delays
+    all_entries = list(HEALTH_MONITOR_MAP.values())
     for entry in all_entries:
         cg_id = entry["coingecko_id"]
         if result.get(cg_id) is not None:
-            continue  # already fetched from batch
-        fetched = False
-        time.sleep(1)
+            continue  # already have from batch
 
-        # Attempt 1: /coins/{id} full market data
-        for attempt in range(2):
+        time.sleep(3)
+        for attempt in range(3):
             try:
                 resp = requests.get(
                     f"https://api.coingecko.com/api/v3/coins/{cg_id}",
@@ -2910,32 +2915,24 @@ def fetch_all_ath() -> dict:
                         "community_data": "false",
                         "developer_data": "false",
                     },
-                    headers={"Cache-Control": "no-cache", "accept": "application/json"},
+                    headers={"accept": "application/json"},
                     timeout=15,
                 )
                 if resp.status_code == 200:
                     md = resp.json().get("market_data", {})
-                    ath_change = md.get("ath_change_percentage", {}).get("usd")
-                    result[cg_id] = ath_change
-                    fetched = True
+                    ath_val = md.get("ath_change_percentage", {})
+                    if isinstance(ath_val, dict):
+                        result[cg_id] = ath_val.get("usd")
+                    else:
+                        result[cg_id] = ath_val
                     break
                 elif resp.status_code == 429:
-                    time.sleep(8)  # longer backoff for rate limit
+                    time.sleep(5 * (attempt + 1))  # 5s, 10s, 15s
+                else:
+                    break
             except Exception:
-                break
-
-        # Attempt 2: /coins/markets with single id
-        if not fetched:
-            try:
-                resp = requests.get(
-                    "https://api.coingecko.com/api/v3/coins/markets",
-                    params={"vs_currency": "usd", "ids": cg_id, "per_page": 1},
-                    timeout=12,
-                )
-                if resp.status_code == 200 and resp.json():
-                    result[cg_id] = resp.json()[0].get("ath_change_percentage")
-            except Exception:
-                pass
+                time.sleep(2)
+                continue
 
         result.setdefault(cg_id, None)
 
