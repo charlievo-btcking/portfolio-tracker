@@ -2122,7 +2122,7 @@ def sidebar_editor(portfolio, prices):
                                          min_value=0.0, max_value=100.0, key=f"f{i}", format="%.1f")
                 price = prices.get(h["ticker"], 0)
 
-                # ── Quantity is PRIMARY input ──
+                # ── Quantity (primary input) ──
                 qty = st.number_input(
                     "Quantity",
                     value=float(h["qty"]),
@@ -2131,39 +2131,36 @@ def sidebar_editor(portfolio, prices):
                     format="%.4f",
                 )
 
-                # ── Total Cost (what you paid) ──
+                # ── Total Cost = qty × acb (what you paid) ──
+                default_total_cost = float(h["qty"]) * float(h["acb_usd"])
                 total_cost_input = st.number_input(
                     "Total Cost (USD)",
-                    value=float(h["qty"]) * float(h["acb_usd"]),
+                    value=round(default_total_cost, 2),
                     min_value=0.0,
                     key=f"v{i}",
                     format="%.2f",
-                    help="Total amount you paid for this position",
+                    help="Total amount paid for this position (qty × avg price)",
                 )
 
-                # Auto-calculate ACB from Total Cost / Quantity
+                # Auto-calculate ACB = Total Cost / Quantity
                 if qty > 0 and total_cost_input > 0:
                     acb = round(total_cost_input / qty, 6)
                 else:
                     acb = float(h["acb_usd"])
 
-                # Show calculated values
-                current_value = qty * price if price > 0 else qty * acb
-                pnl = current_value - total_cost_input
-                pnl_pct = (pnl / total_cost_input * 100) if total_cost_input > 0 else 0
+                # Show computed metrics
+                current_value = qty * price if price > 0 else total_cost_input
+                pnl_usd = current_value - total_cost_input
+                pnl_pct = (pnl_usd / total_cost_input * 100) if total_cost_input > 0 else 0.0
+                pnl_sign = "+" if pnl_usd >= 0 else ""
+                pnl_icon = "🟢" if pnl_usd >= 0 else "🔴"
 
-                col1, col2 = st.columns(2)
-                with col1:
-                    price_fmt = f"${price:,.4f}" if price < 1 else f"${price:,.2f}"
-                    st.caption(f"Current: {price_fmt}")
-                    acb_fmt = f"${acb:,.4f}" if acb < 1 else f"${acb:,.2f}"
-                    st.caption(f"AVG Cost: {acb_fmt}")
-                with col2:
-                    val_fmt = f"${current_value:,.2f}"
-                    st.caption(f"Value: {val_fmt}")
-                    pnl_sign = "+" if pnl >= 0 else ""
-                    pnl_color = "🟢" if pnl >= 0 else "🔴"
-                    st.caption(f"P&L: {pnl_color} {pnl_sign}${pnl:,.2f} ({pnl_sign}{pnl_pct:.1f}%)")
+                price_fmt = f"${price:,.4f}" if 0 < price < 1 else f"${price:,.2f}"
+                acb_fmt   = f"${acb:,.4f}"   if 0 < acb   < 1 else f"${acb:,.2f}"
+                val_fmt   = f"${current_value:,.2f}"
+
+                st.caption(f"Price: {price_fmt} · AVG Cost: {acb_fmt}")
+                st.caption(f"Value: {val_fmt} · P&L: {pnl_icon} {pnl_sign}${pnl_usd:,.2f} ({pnl_sign}{pnl_pct:.1f}%)")
 
                 tgt    = st.number_input("Target % 1", value=float(h.get("target_pct", 0)),
                                          min_value=0.0, max_value=100.0, key=f"t{i}", format="%.1f")
