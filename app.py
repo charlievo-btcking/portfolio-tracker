@@ -2190,10 +2190,13 @@ def sidebar_editor(portfolio, prices):
                             holding["type"]         = selected_type
                             break
                     save_portfolio(fresh)
-                    st.session_state["portfolio_cache"] = fresh
+                    # Force reload from GSheet on next run
+                    st.session_state.pop("portfolio_cache", None)
+                    st.session_state["_gsheet_reload"] = True
                     for key in [f"qty{i}", f"v{i}", f"f{i}", f"t{i}",
                                 f"t2{i}", f"t3{i}"]:
                         st.session_state.pop(key, None)
+                    acb_fmt = f"${acb:,.4f}" if acb < 1 else f"${acb:,.2f}"
                     st.success(
                         f"✅ {h['ticker']} saved! "
                         f"Qty: {qty:.4f} · AVG: {acb_fmt}"
