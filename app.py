@@ -2124,10 +2124,28 @@ def sidebar_editor(portfolio, prices):
                 current_value = float(h["qty"]) * price
                 value_usd = st.number_input("Value (USD)", value=current_value,
                                             min_value=0.0, key=f"v{i}", format="%.2f")
-                qty = value_usd / price if price > 0 else float(h["qty"])
-                st.caption(f"≈ {qty:.4f} units @ ${price:,.2f} current price")
-                acb    = st.number_input("AVG Price (USD)", value=float(h["acb_usd"]),
-                                         min_value=0.0, key=f"a{i}", format="%.4f")
+
+                # Quantity input — primary field
+                qty_from_value = value_usd / price if price > 0 else float(h["qty"])
+                qty = st.number_input(
+                    "Quantity",
+                    value=float(h["qty"]),
+                    min_value=0.0,
+                    key=f"qty{i}",
+                    format="%.4f",
+                )
+                st.caption(f"Current price: ${price:,.4f}" if price < 1
+                           else f"Current price: ${price:,.2f}")
+
+                # Auto-calculate ACB from Value / Quantity
+                if qty > 0 and value_usd > 0:
+                    acb = value_usd / qty
+                    st.caption(f"AVG Price (auto): ${acb:,.4f}" if acb < 1
+                               else f"AVG Price (auto): ${acb:,.2f}")
+                else:
+                    acb = float(h["acb_usd"])
+                    st.caption(f"AVG Price: ${acb:,.4f}" if acb < 1
+                               else f"AVG Price: ${acb:,.2f}")
                 tgt    = st.number_input("Target % 1", value=float(h.get("target_pct", 0)),
                                          min_value=0.0, max_value=100.0, key=f"t{i}", format="%.1f")
                 tgt2   = st.number_input("Target % 2", value=float(h.get("target_pct_2", 0)),
@@ -2170,8 +2188,8 @@ def sidebar_editor(portfolio, prices):
                                                 key=f"buy_price_{i}", format="%.2f")
                     buy_qty = st.number_input("Buy Quantity", min_value=0.0,
                                               key=f"buy_qty_{i}", format="%.2f")
-                    _saved_qty = float(h["qty"])
-                    _saved_acb = float(h["acb_usd"])
+                    _saved_qty = qty  # use current input qty
+                    _saved_acb = acb  # use auto-calculated acb
                     new_qty_preview = _saved_qty + buy_qty
                     new_avg_preview = (_saved_qty * _saved_acb + buy_qty * buy_price) / new_qty_preview if new_qty_preview > 0 else _saved_acb
 
