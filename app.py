@@ -477,14 +477,21 @@ def load_portfolio() -> dict:
     force_reload = st.session_state.pop("_gsheet_reload", False)
 
     if "portfolio_cache" in st.session_state and not force_reload:
-        # Return cached version — no API call
-        return st.session_state["portfolio_cache"]
+        # Check if cache is stale (older than 5 minutes)
+        cache_time = st.session_state.get("_cache_time", 0)
+        import time as _time
+        if _time.time() - cache_time < 300:  # 5 minutes
+            return st.session_state["portfolio_cache"]
+        # Cache stale — force reload
+        force_reload = True
 
     # First load or forced reload: read from GSheet
     gsheet_data = load_from_gsheet()
 
     if gsheet_data is not None and gsheet_data.get("holdings"):
         st.session_state["portfolio_cache"] = gsheet_data
+        import time as _time
+        st.session_state["_cache_time"] = _time.time()
         # Cache to local JSON as backup
         try:
             with open(PORTFOLIO_FILE, "w") as f:
@@ -2065,6 +2072,16 @@ def generate_holdings_table(display_df, df):
 
 # ─── Sidebar — edit portfolio ─────────────────────────────────────────────────
 def sidebar_editor(portfolio, prices):
+    # Force reload button
+    if st.sidebar.button("🔄 Reload from Google Sheet",
+                         use_container_width=True,
+                         type="primary"):
+        st.session_state.clear()
+        st.cache_data.clear()
+        st.rerun()
+
+    st.sidebar.markdown("---")
+
     st.sidebar.markdown("## ⚙️ Portfolio Settings")
 
     st.sidebar.markdown("---")
