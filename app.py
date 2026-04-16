@@ -1884,12 +1884,11 @@ def generate_holdings_table(display_df, df):
         f'<th style="{TH}">Price (USD)</th>'
         f'<th style="{TH}">Qty</th>'
         f'<th style="{TH}">AVG Price (USD)</th>'
+        f'<th style="{TH_SORT}" data-sortable="true">Total Cost (USD)</th>'
         f'<th style="{TH_SORT}" data-sortable="true">Value (USD)</th>'
         f'<th style="{TH_SORT}" data-sortable="true">Value (CAD)</th>'
         f'<th style="{TH_SORT}" data-sortable="true">P&amp;L (USD)</th>'
         f'<th style="{TH_SORT}" data-sortable="true">Actual %</th>'
-        f'<th style="{TH_SORT}" data-sortable="true">Fixed %</th>'
-        f'<th style="{TH}">Drift</th>'
         f'<th style="{TH}">Target % 1</th>'
         f'<th style="{TH}">Target % 2</th>'
         f'<th style="{TH}">Target % 3</th>'
@@ -1934,12 +1933,11 @@ def generate_holdings_table(display_df, df):
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
+                f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="padding:12px;text-align:right;color:#ffffff;font-weight:600;font-family:\'IBM Plex Mono\',monospace;">{row["Value (USD)"]}</td>'
                 f'<td style="padding:12px;text-align:right;color:#ffffff;font-weight:600;font-family:\'IBM Plex Mono\',monospace;">{row["Value (CAD)"]}</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_PCT}">{alloc_pct:.1f}%</td>'
-                f'<td style="{CASH_PCT}">{row["Fixed %"]}</td>'
-                f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
@@ -1952,12 +1950,6 @@ def generate_holdings_table(display_df, df):
             pl_html  = (
                 f'<div style="color:{pl_color};font-weight:600;font-size:13px;">{pl_sign}${gain_usd:,.2f}</div>'
                 f'<div style="color:{pl_color};font-size:11px;opacity:0.8;">({pl_sign}{gain_pct:.1f}%)</div>'
-            )
-
-            # Drift color
-            drift_color = (
-                ("#00d4aa" if drift_pct > 0 else "#ff6b35")
-                if o["fixed_pct"] > 0 else "#444444"
             )
 
             # Target cell styles (P&L thresholds — highlight when gain_pct reaches target)
@@ -1984,12 +1976,11 @@ def generate_holdings_table(display_df, df):
                 f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{row["Price (USD)"]}</td>'
                 f'<td style="{TD}">{row["Qty"]}</td>'
                 f'<td style="{TD}">{row["AVG Price (USD)"]}</td>'
+                f'<td style="{TD}">{row["Total Cost (USD)"]}</td>'
                 f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{row["Value (USD)"]}</td>'
                 f'<td style="{TD}">{row["Value (CAD)"]}</td>'
                 f'<td style="position:static;padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;">{pl_html}</td>'
                 f'{bar_cell}'
-                f'<td style="{TD}">{row["Fixed %"]}</td>'
-                f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:{drift_color};font-weight:600;">{row["Drift"]}</td>'
                 f'<td style="{t1_style}">{t1_label}</td>'
                 f'<td style="{t2_style}">{t2_label}</td>'
                 f'<td style="{t3_style}">{t3_label}</td>'
@@ -3594,19 +3585,15 @@ def main():
                 else f"${_p:,.4f}" if _p < 1.0
                 else f"${_p:,.2f}"
             ),
-            "AVG Price (USD)": f"${row['acb_usd']:,.4f}" if row['acb_usd'] < 1.0 else f"${row['acb_usd']:,.2f}",
-            "Value (USD)":  f"${row['value_usd']:,.2f}",
-            "Value (CAD)":  f"CA${row['value_cad']:,.2f}",
-            "P&L (USD)":    f"{gain_sign}${row['gain_usd']:,.2f}  ({gain_sign}{row['gain_pct']:.1f}%)",
-            "Actual %":     f"{row['alloc_pct']:.1f}%",
-            "Fixed %":      f"{row['fixed_pct']:.1f}%",
-            "Drift":        (
-                f"{'+' if row['drift_pct'] >= 0 else ''}{row['drift_pct']:.1f}%"
-                if row['fixed_pct'] > 0 else "—"
-            ),
-            "Target % 1":   f"{row['target_pct']:.1f}%",
-            "Target % 2":   f"{row.get('target_pct_2', 0):.1f}%",
-            "Target % 3":   f"{row.get('target_pct_3', 0):.1f}%",
+            "AVG Price (USD)":   f"${row['acb_usd']:,.4f}" if row['acb_usd'] < 1.0 else f"${row['acb_usd']:,.2f}",
+            "Total Cost (USD)": f"${row['cost_usd']:,.2f}",
+            "Value (USD)":      f"${row['value_usd']:,.2f}",
+            "Value (CAD)":      f"CA${row['value_cad']:,.2f}",
+            "P&L (USD)":        f"{gain_sign}${row['gain_usd']:,.2f}  ({gain_sign}{row['gain_pct']:.1f}%)",
+            "Actual %":         f"{row['alloc_pct']:.1f}%",
+            "Target % 1":       f"{row['target_pct']:.1f}%",
+            "Target % 2":       f"{row.get('target_pct_2', 0):.1f}%",
+            "Target % 3":       f"{row.get('target_pct_3', 0):.1f}%",
         })
 
     display_df = pd.DataFrame(display_rows)
