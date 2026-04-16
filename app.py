@@ -1980,7 +1980,7 @@ def generate_holdings_table(display_df, df):
                 f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{row["Value (USD)"]}</td>'
                 f'<td style="{TD}">{row["Value (CAD)"]}</td>'
                 f'<td style="position:static;padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;">{pl_html}</td>'
-                f'{bar_cell}'
+                f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#e0e0e0;">{alloc_pct:.1f}%</td>'
                 f'<td style="{t1_style}">{t1_label}</td>'
                 f'<td style="{t2_style}">{t2_label}</td>'
                 f'<td style="{t3_style}">{t3_label}</td>'
@@ -3578,22 +3578,25 @@ def main():
         else:
             _qty_fmt = f"{_q:.2f}"
         display_rows.append({
-            "Asset":        row["ticker"],
-            "Qty":          _qty_fmt,
-            "Price (USD)":  (
+            "Asset":           row["ticker"],
+            "Qty":             _qty_fmt,
+            "Price (USD)":     (
                 "—" if row['type'] == 'cash'
                 else f"${_p:,.4f}" if _p < 1.0
                 else f"${_p:,.2f}"
             ),
-            "AVG Price (USD)":   f"${row['acb_usd']:,.4f}" if row['acb_usd'] < 1.0 else f"${row['acb_usd']:,.2f}",
-            "Total Cost (USD)": f"${row['cost_usd']:,.2f}",
-            "Value (USD)":      f"${row['value_usd']:,.2f}",
-            "Value (CAD)":      f"CA${row['value_cad']:,.2f}",
-            "P&L (USD)":        f"{gain_sign}${row['gain_usd']:,.2f}  ({gain_sign}{row['gain_pct']:.1f}%)",
-            "Actual %":         f"{row['alloc_pct']:.1f}%",
-            "Target % 1":       f"{row['target_pct']:.1f}%",
-            "Target % 2":       f"{row.get('target_pct_2', 0):.1f}%",
-            "Target % 3":       f"{row.get('target_pct_3', 0):.1f}%",
+            "AVG Price (USD)": "—" if row['type'] == 'cash' else (
+                f"${row['acb_usd']:,.4f}" if row['acb_usd'] < 1.0
+                else f"${row['acb_usd']:,.2f}"
+            ),
+            "Total Cost (USD)": "—" if row['type'] == 'cash' else f"${row['cost_usd']:,.2f}",
+            "Value (USD)":     f"${row['value_usd']:,.2f}",
+            "Value (CAD)":     f"CA${row['value_cad']:,.2f}",
+            "P&L (USD)":       f"{gain_sign}${row['gain_usd']:,.2f}  ({gain_sign}{row['gain_pct']:.1f}%)",
+            "Actual %":        f"{row['alloc_pct']:.1f}%",
+            "Target % 1":      f"{row['target_pct']:.1f}%",
+            "Target % 2":      f"{row.get('target_pct_2', 0):.1f}%",
+            "Target % 3":      f"{row.get('target_pct_3', 0):.1f}%",
         })
 
     display_df = pd.DataFrame(display_rows)
