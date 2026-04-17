@@ -2139,9 +2139,17 @@ def sidebar_editor(portfolio, prices):
     st.sidebar.markdown("---")
     st.sidebar.markdown("### Holdings")
 
+    SIDEBAR_DOT = {
+        "stock":  "🔵",
+        "etf":    "🟡",
+        "crypto": "🟠",
+        "cash":   "🟢",
+    }
+
     updated_holdings = []
     for i, h in enumerate(portfolio["holdings"]):
-        with st.sidebar.expander(f"{h['ticker']}", expanded=False):
+        _dot = SIDEBAR_DOT.get(h.get("type", "crypto"), "⚪")
+        with st.sidebar.expander(f"{_dot}  {h['ticker']}", expanded=False):
             if h.get("type") == "cash":
                 usdcad_rate = prices.get("USDCAD", portfolio.get("usd_cad_rate", 1.38))
 
