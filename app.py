@@ -2139,19 +2139,9 @@ def sidebar_editor(portfolio, prices):
     st.sidebar.markdown("---")
     st.sidebar.markdown("### Holdings")
 
-    # Accordion: track which expander is open (-1 = all closed)
-    if "open_holding_idx" not in st.session_state:
-        st.session_state["open_holding_idx"] = -1
-
     updated_holdings = []
     for i, h in enumerate(portfolio["holdings"]):
-        _is_open = (st.session_state["open_holding_idx"] == i)
-        with st.sidebar.expander(f"{h['ticker']}", expanded=_is_open) as _exp:
-            if _exp and not _is_open:
-                st.session_state["open_holding_idx"] = i
-                st.rerun()
-            elif not _exp and _is_open:
-                st.session_state["open_holding_idx"] = -1
+        with st.sidebar.expander(f"{h['ticker']}", expanded=False):
             if h.get("type") == "cash":
                 usdcad_rate = prices.get("USDCAD", portfolio.get("usd_cad_rate", 1.38))
 
