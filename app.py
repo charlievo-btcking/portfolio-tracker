@@ -1956,7 +1956,7 @@ def generate_holdings_table(display_df, df):
         "</tr></thead><tbody>"
     )
 
-    DOT_COLOR = {"stock": "#4a9eff", "etf": "#4a9eff", "crypto": "#f7931a", "cash": "#00d4aa"}
+    DOT_COLOR = {"stock": "#4a9eff", "etf": "#ffd700", "crypto": "#f7931a", "cash": "#00d4aa"}
     TD  = "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#e0e0e0;"
 
 
