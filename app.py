@@ -689,8 +689,8 @@ def fetch_prices(tickers: tuple) -> dict:
             for ticker, cg_id in cg_ids.items():
                 if cg_id in data:
                     prices[ticker] = float(data[cg_id]["usd"])
-        except Exception as e:
-            st.warning(f"CoinGecko error: {e}")
+        except Exception:
+            pass  # silently fallback to cached price
 
     # --- USD/CAD rate ---
     try:
@@ -1658,11 +1658,18 @@ def fetch_historical_pnl(holdings_json: str, usdcad: float, _bust: str = ""):
         qty = h["qty"]
 
         TICKER_MAP = {
-            "SOL":  "SOL-USD",
-            "LINK": "LINK-USD",
-            "ENA":  "ENA-USD",
-            "WLD":  "WLD-USD",
-            "ONDO": "ONDO-USD",
+            "SOL":   "SOL-USD",
+            "LINK":  "LINK-USD",
+            "ENA":   "ENA-USD",
+            "WLD":   "WLD-USD",
+            "ONDO":  "ONDO-USD",
+            "ROSE":  "ROSE-USD",
+            "PENGU": "PENGU-USD",
+            "IBIT":  "IBIT",
+            "ETHA":  "ETHA",
+            "GLD":   "GLD",
+            "MSFT":  "MSFT",
+            "NVDA":  "NVDA",
         }
         yf_ticker = TICKER_MAP.get(ticker, ticker)
 
@@ -1679,7 +1686,7 @@ def fetch_historical_pnl(holdings_json: str, usdcad: float, _bust: str = ""):
                 common = dates.intersection(close.index)
                 dates = common
                 portfolio_values = portfolio_values.loc[common] + close.loc[common] * qty
-        except:
+        except Exception:
             continue
 
     cash_usd = sum(h["qty"] for h in holdings if h["type"] == "cash")
@@ -1699,17 +1706,18 @@ def pnl_line_chart(dates, portfolio_values, total_cost):
 
     fig = go.Figure()
 
-    # Vùng fill xanh (lãi)
-    fig.add_trace(go.Scatter(
-        x=date_list, y=[max(v, total_cost) for v in values],
-        fill='tonexty', fillcolor='rgba(0,212,170,0.15)',
-        line=dict(width=0), showlegend=False, hoverinfo='skip',
-    ))
-
-    # Vùng fill đỏ (lỗ)
+    # Fill red (loss zone) — between portfolio line and cost line
     fig.add_trace(go.Scatter(
         x=date_list, y=cost_line,
-        fill=None, line=dict(width=0), showlegend=False, hoverinfo='skip',
+        fill=None, line=dict(width=0, color="rgba(0,0,0,0)"),
+        showlegend=False, hoverinfo="skip",
+    ))
+    fig.add_trace(go.Scatter(
+        x=date_list, y=values,
+        fill="tonexty",
+        fillcolor="rgba(255,107,53,0.12)",
+        line=dict(width=0, color="rgba(0,0,0,0)"),
+        showlegend=False, hoverinfo="skip",
     ))
 
     # Pre-calculate drawdown % for each date
@@ -2448,14 +2456,19 @@ def sidebar_editor(portfolio, prices):
             else:
                 st.error("❌ Ticker not found")
 
-        new_value_usd = st.number_input("Value (USD)", min_value=0.0, key="new_v", format="%.2f")
-
-        # Bug 2: quantity = value / live_price (not acb)
-        new_qty = new_value_usd / live_price if live_price > 0 else 0.0
-        st.write(f"Quantity: {new_qty:.4f}")
-
-        # Bug 1: AVG Price auto-filled via session_state["new_a"]
-        new_acb  = st.number_input("AVG Price (USD)", min_value=0.0, key="new_a", format="%.4f")
+        new_qty = st.number_input(
+            "Quantity", min_value=0.0, key="new_qty", format="%.4f"
+        )
+        new_total_cost = st.number_input(
+            "Total Cost (USD)", min_value=0.0, key="new_v", format="%.2f",
+            help="Total money paid for this position"
+        )
+        if new_qty > 0 and new_total_cost > 0:
+            new_acb = round(new_total_cost / new_qty, 8)
+            acb_fmt = f"${new_acb:,.4f}" if new_acb < 1 else f"${new_acb:,.2f}"
+            st.caption(f"AVG Price: {acb_fmt}")
+        else:
+            new_acb = 0.0
         new_tgt  = st.number_input("Target % 1",  min_value=0.0, max_value=100.0, key="new_t",  format="%.1f")
         new_tgt2 = st.number_input("Target % 2",  min_value=0.0, max_value=100.0, key="new_t2", format="%.1f")
         new_tgt3 = st.number_input("Target % 3",  min_value=0.0, max_value=100.0, key="new_t3", format="%.1f")
@@ -2480,7 +2493,7 @@ def sidebar_editor(portfolio, prices):
                 })
                 save_portfolio(fresh)
                 st.session_state["portfolio_cache"] = fresh
-                for k in ["new_as", "new_v", "new_a", "new_t", "new_t2", "new_t3", "new_f",
+                for k in ["new_as", "new_qty", "new_v", "new_t", "new_t2", "new_t3", "new_f",
                           "new_type", "_new_as_prev", "_new_lookup"]:
                     st.session_state.pop(k, None)
                 st.session_state["portfolio_dirty"] = True
