@@ -2275,9 +2275,7 @@ def sidebar_editor(portfolio, prices):
                     new_qty_preview = _saved_qty + buy_qty
                     new_avg_preview = (_saved_qty * _saved_acb + buy_qty * buy_price) / new_qty_preview if new_qty_preview > 0 else _saved_acb
 
-                    st.write(f"• Total Cost: ${buy_price * buy_qty:,.2f}")
-                    st.write(f"• New Quantity: {new_qty_preview:.4f}")
-                    st.write(f"• New AVG Price (USD): ${new_avg_preview:,.4f}")
+                    st.markdown(f"<span style='color:#cccccc;font-size:12px;'>• Total Cost: <b>${buy_price * buy_qty:,.2f}</b></span>", unsafe_allow_html=True)
 
                     buy_date     = st.date_input("Date", value=datetime.now().date(),
                                                   key=f"buy_date_{i}")
