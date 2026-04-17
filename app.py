@@ -2069,7 +2069,7 @@ def generate_holdings_table(display_df, df):
         function parseValue(text, headerIndex) {
             const allHeaders = Array.from(table.querySelectorAll('thead th'));
             const headerText = allHeaders[headerIndex].textContent.trim().replace(' ▼', '').replace(' ▲', '');
-            if (headerText.includes('Value') || headerText.includes('P&L')) {
+            if (headerText.includes('Value') || headerText.includes('P&L') || headerText.includes('Cost')) {
                 const match = text.match(/[+-]?[\\d,]+\\.?\\d*/);
                 return match ? parseFloat(match[0].replace(/,/g, '')) : 0;
             } else if (headerText.includes('%')) {
