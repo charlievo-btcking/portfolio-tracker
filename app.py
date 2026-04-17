@@ -1712,12 +1712,27 @@ def pnl_line_chart(dates, portfolio_values, total_cost):
         fill=None, line=dict(width=0), showlegend=False, hoverinfo='skip',
     ))
 
+    # Pre-calculate drawdown % for each date
+    drawdowns = [(v - total_cost) / total_cost * 100 for v in values]
+    drawdown_signs = ["+" if d >= 0 else "" for d in drawdowns]
+
     # Line portfolio value
     fig.add_trace(go.Scatter(
-        x=date_list, y=values,
+        x=date_list,
+        y=values,
         name="Portfolio Value",
         line=dict(color="#f7931a", width=2.5),
-        hovertemplate='%{x|%b %d}<br>Value: $%{y:,.0f}<extra></extra>',
+        customdata=list(zip(
+            [f"{s}{d:.1f}%" for s, d in zip(drawdown_signs, drawdowns)],
+            [f"${v - total_cost:+,.0f}" for v in values],
+        )),
+        hovertemplate=(
+            "%{x|%b %d, %Y}<br>"
+            "Value: $%{y:,.0f}<br>"
+            "P&L: %{customdata[1]}<br>"
+            "vs Cost: %{customdata[0]}"
+            "<extra></extra>"
+        ),
     ))
 
     # Line cost basis
