@@ -844,8 +844,12 @@ def build_holdings_df(holdings, prices, usdcad):
     df["alert"] = df.apply(alert, axis=1)
     df["total_usd"] = total_usd
 
-    # Cash always last
-    df["_sort"] = df["type"].apply(lambda x: 1 if x == "cash" else 0)
+    # Fixed custom order
+    _custom_order = ["NVDA", "MSFT", "IBIT", "ETHA", "GLD", "SOL", "LINK",
+                     "ONDO", "WLD", "ENA", "ROSE", "PENGU", "CASH"]
+    df["_sort"] = df["ticker"].apply(
+        lambda x: _custom_order.index(x.upper()) if x.upper() in _custom_order else 99
+    )
     df = df.sort_values("_sort").drop(columns=["_sort"]).reset_index(drop=True)
 
     return df, total_usd
