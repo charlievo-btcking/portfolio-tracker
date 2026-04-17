@@ -2220,10 +2220,6 @@ def sidebar_editor(portfolio, prices):
                 else:
                     acb = float(h["acb_usd"])
 
-                price_fmt = f"${price:,.4f}" if 0 < price < 1 else f"${price:,.2f}"
-                acb_fmt   = f"${acb:,.4f}"   if 0 < acb   < 1 else f"${acb:,.2f}"
-                st.caption(f"Current price: {price_fmt}")
-                st.caption(f"AVG Price: {acb_fmt}")
 
                 tgt    = st.number_input("Target % 1", value=float(h.get("target_pct", 0)),
                                          min_value=0.0, max_value=100.0, key=f"t{i}", format="%.1f")
@@ -2452,8 +2448,6 @@ def sidebar_editor(portfolio, prices):
         )
         if new_qty > 0 and new_total_cost > 0:
             new_acb = round(new_total_cost / new_qty, 8)
-            acb_fmt = f"${new_acb:,.4f}" if new_acb < 1 else f"${new_acb:,.2f}"
-            st.caption(f"AVG Price: {acb_fmt}")
         else:
             new_acb = 0.0
         new_tgt  = st.number_input("Target % 1",  min_value=0.0, max_value=100.0, key="new_t",  format="%.1f")
