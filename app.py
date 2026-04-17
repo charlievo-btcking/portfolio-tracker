@@ -758,6 +758,46 @@ def fetch_prices_7d(holdings_tuple) -> dict:
     return prices_7d
 
 
+@st.cache_data(ttl=300)
+def fetch_prices_1d(holdings_tuple) -> dict:
+    """Fetch yesterday's closing price for each non-cash holding."""
+    TICKER_MAP = {
+        "SOL":   "SOL-USD",
+        "LINK":  "LINK-USD",
+        "ENA":   "ENA-USD",
+        "WLD":   "WLD-USD",
+        "ONDO":  "ONDO-USD",
+        "ROSE":  "ROSE-USD",
+        "PENGU": "PENGU-USD",
+        "BTC":   "BTC-USD",
+        "ETH":   "ETH-USD",
+        "IBIT":  "IBIT",
+        "ETHA":  "ETHA",
+        "GLD":   "GLD",
+        "MSFT":  "MSFT",
+        "NVDA":  "NVDA",
+    }
+    prices_1d = {}
+    for ticker, htype in holdings_tuple:
+        if htype == "cash":
+            continue
+        yf_ticker = TICKER_MAP.get(ticker, ticker)
+        try:
+            data = yf.download(
+                yf_ticker, period="5d", interval="1d",
+                progress=False, auto_adjust=True
+            )
+            if data.empty:
+                continue
+            close = data["Close"].squeeze().dropna()
+            if len(close) < 2:
+                continue
+            prices_1d[ticker] = float(close.iloc[-2])  # yesterday's close
+        except Exception:
+            continue
+    return prices_1d
+
+
 def calc_7d_pnl(df, prices_7d) -> tuple[float, float, str]:
     total_now = 0.0
     total_7d  = 0.0
@@ -3511,6 +3551,23 @@ def main():
     prices_7d = fetch_prices_7d(
         tuple((h["ticker"], h["type"]) for h in portfolio["holdings"])
     )
+
+    prices_1d = fetch_prices_1d(
+        tuple((h["ticker"], h["type"]) for h in portfolio["holdings"])
+    )
+
+    # Calculate 24h portfolio value change
+    total_usd_1d = sum(
+        prices_1d.get(h["ticker"], 0) * h["qty"]
+        for h in portfolio["holdings"]
+        if h["type"] != "cash"
+    )
+    # Add cash to yesterday's value too
+    cash_usd = sum(h["qty"] for h in portfolio["holdings"] if h["type"] == "cash")
+    total_usd_1d += cash_usd
+
+    chg_1d_usd = total_usd - total_usd_1d
+    chg_1d_pct = (chg_1d_usd / total_usd_1d * 100) if total_usd_1d > 0 else 0.0
     pnl_7d_usd, pnl_7d_pct, pnl_7d_coverage = calc_7d_pnl(df, prices_7d)
 
     def _card(bg, border, accent, body_html):
@@ -3532,12 +3589,19 @@ def main():
 
     # Card 1 — Total Value (GOLD)
     with m1:
+        _c1d_pos   = chg_1d_usd >= 0
+        _c1d_color = "#00d4aa" if _c1d_pos else "#ff6b35"
+        _c1d_sign  = "+" if _c1d_pos else ""
+        _c1d_arr   = "▲" if _c1d_pos else "▼"
         st.markdown(_card(
             bg     = "linear-gradient(135deg,#2e2a1a 0%,#3a3210 50%,#403800 100%)",
             border = "#ffd700", accent = "#ffd700",
             body_html = f'<div style="{CARD_TTL} color:#ffd700;">Total Value (USD)</div>'
                         f'<div style="{CARD_VAL}">${total_usd:,.0f}</div>'
                         f'<div style="{CARD_SUB} color:#ffe066;">CA${total_cad:,.0f}</div>'
+                        f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:12px;'
+                        f'color:{_c1d_color};margin-top:6px;font-weight:600;">'
+                        f'{_c1d_arr} {_c1d_sign}${chg_1d_usd:,.0f} ({_c1d_sign}{chg_1d_pct:.2f}%) 24h</div>'
         ), unsafe_allow_html=True)
 
     # Card 2 — Unrealized P&L (GREEN or RED)
