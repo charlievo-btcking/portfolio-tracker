@@ -1736,26 +1736,58 @@ def pnl_line_chart(dates, portfolio_values, total_cost):
         xanchor="right",
     )
 
+    # Calculate y-axis range to zoom in on the data
+    min_val = min(min(values), total_cost) * 0.85
+    max_val = max(max(values), total_cost) * 1.08
+
     fig.update_layout(
-        title=dict(text="Portfolio Value vs Cost Basis",
-                   font=dict(color="#f7931a", size=13, family="IBM Plex Mono")),
+        title=dict(
+            text="Portfolio Value vs Cost Basis",
+            font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
+        ),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(family="IBM Plex Mono", color="#7eb8d4", size=11),
-        margin=dict(t=50, b=60, l=70, r=20),
-        height=360,
-        hovermode='x unified',
-        xaxis=dict(gridcolor="#1e3a5f", color="#4a7a9b", showgrid=False),
-        yaxis=dict(gridcolor="#222222", color="#4a7a9b",
-                   tickprefix="$", tickformat=",.0f"),
+        margin=dict(t=50, b=40, l=80, r=20),
+        height=340,
+        hovermode="x unified",
+        xaxis=dict(
+            gridcolor="#1e3a5f",
+            color="#4a7a9b",
+            showgrid=False,
+        ),
+        yaxis=dict(
+            gridcolor="#222222",
+            color="#4a7a9b",
+            tickprefix="$",
+            tickformat=",.0f",
+            range=[min_val, max_val],  # zoom in — don't start from 0
+        ),
         legend=dict(
             font=dict(size=11, color="#cccccc"),
             bgcolor="rgba(0,0,0,0)",
             orientation="h",
-            y=-0.2,
-            x=0,
+            y=-0.15,
         ),
     )
+
+    # Annotate current P&L
+    current_val = values[-1]
+    current_pnl = current_val - total_cost
+    pnl_sign  = "+" if current_pnl >= 0 else ""
+    pnl_color = "#00d4aa" if current_pnl >= 0 else "#ff6b35"
+    pnl_pct   = current_pnl / total_cost * 100 if total_cost > 0 else 0
+
+    fig.add_annotation(
+        x=date_list[-1],
+        y=current_val,
+        text=f"  {pnl_sign}${current_pnl:,.0f} ({pnl_sign}{pnl_pct:.1f}%)",
+        showarrow=False,
+        font=dict(size=12, color=pnl_color, family="IBM Plex Mono"),
+        xanchor="left",
+        yanchor="middle",
+    )
+
     return fig
 
 
