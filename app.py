@@ -2191,8 +2191,6 @@ def sidebar_editor(portfolio, prices):
                 selected_type = st.selectbox("Type", _type_opts,
                                              index=_type_opts.index(_cur_type),
                                              key=f"type_{i}")
-                fixed   = st.number_input("Fixed %", value=float(h.get("fixed_pct", 0)),
-                                         min_value=0.0, max_value=100.0, key=f"f{i}", format="%.1f")
                 price = prices.get(h["ticker"], 0)
 
                 # ── Input 1: Quantity ──
@@ -2222,25 +2220,10 @@ def sidebar_editor(portfolio, prices):
                 else:
                     acb = float(h["acb_usd"])
 
-                # ── Show computed metrics ──
-                current_value = qty * price if price > 0 else total_cost
-                pnl_usd = current_value - total_cost
-                pnl_pct = (pnl_usd / total_cost * 100) if total_cost > 0 else 0.0
-                pnl_sign = "+" if pnl_usd >= 0 else ""
-                pnl_icon = "🟢" if pnl_usd >= 0 else "🔴"
-
                 price_fmt = f"${price:,.4f}" if 0 < price < 1 else f"${price:,.2f}"
                 acb_fmt   = f"${acb:,.4f}"   if 0 < acb   < 1 else f"${acb:,.2f}"
                 st.caption(f"Current price: {price_fmt}")
                 st.caption(f"AVG Price: {acb_fmt}")
-                st.caption(f"Market Value: ${current_value:,.2f}")
-                pnl_color_hex = "#00d4aa" if pnl_usd >= 0 else "#ff6b35"
-                st.markdown(
-                    f'<span style="font-size:12px;color:{pnl_color_hex};">'
-                    f'P&L: {pnl_sign}${pnl_usd:,.2f} ({pnl_sign}{pnl_pct:.1f}%)'
-                    f'</span>',
-                    unsafe_allow_html=True
-                )
 
                 tgt    = st.number_input("Target % 1", value=float(h.get("target_pct", 0)),
                                          min_value=0.0, max_value=100.0, key=f"t{i}", format="%.1f")
@@ -2256,7 +2239,7 @@ def sidebar_editor(portfolio, prices):
                         if holding["ticker"] == h["ticker"]:
                             holding["qty"]          = qty
                             holding["acb_usd"]      = acb
-                            holding["fixed_pct"]    = fixed
+                            holding["fixed_pct"]    = float(h.get("fixed_pct", 0))
                             holding["target_pct"]   = tgt
                             holding["target_pct_2"] = tgt2
                             holding["target_pct_3"] = tgt3
@@ -2266,7 +2249,7 @@ def sidebar_editor(portfolio, prices):
                     # Force reload from GSheet on next run
                     st.session_state.pop("portfolio_cache", None)
                     st.session_state["_gsheet_reload"] = True
-                    for key in [f"qty{i}", f"v{i}", f"f{i}", f"t{i}",
+                    for key in [f"qty{i}", f"v{i}", f"t{i}",
                                 f"t2{i}", f"t3{i}"]:
                         st.session_state.pop(key, None)
                     acb_fmt = f"${acb:,.4f}" if acb < 1 else f"${acb:,.2f}"
@@ -2418,7 +2401,7 @@ def sidebar_editor(portfolio, prices):
                     "name": asset, "ticker": asset, "type": selected_type,
                     "qty": float(h["qty"]), "acb_usd": float(h["acb_usd"]),
                     "target_pct": tgt, "target_pct_2": tgt2,
-                    "target_pct_3": tgt3, "fixed_pct": fixed
+                    "target_pct_3": tgt3, "fixed_pct": float(h.get("fixed_pct", 0))
                 })
 
     st.sidebar.markdown("---")
