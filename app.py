@@ -1723,17 +1723,23 @@ def pnl_line_chart(dates, portfolio_values, total_cost):
     # Line cost basis
     fig.add_trace(go.Scatter(
         x=date_list, y=cost_line,
-        name="Cost Basis",
-        line=dict(color="#555555", width=1.5, dash='dash'),
-        hovertemplate='Cost: $%{y:,.0f}<extra></extra>',
+        name=f"Cost Basis (${total_cost:,.0f})",
+        line=dict(color="#ffffff", width=1.5, dash="dash"),
+        hovertemplate="Cost: $%{y:,.0f}<extra></extra>",
     ))
 
     fig.add_annotation(
-        x=date_list[-1], y=total_cost,
-        text=f"Cost: ${total_cost:,.0f}",
+        x=date_list[0],
+        y=total_cost,
+        text=f"Cost Basis: ${total_cost:,.0f}",
         showarrow=False,
-        font=dict(color="#888888", size=10, family="IBM Plex Mono"),
-        xanchor="right",
+        font=dict(size=12, color="#ffffff", family="IBM Plex Mono"),
+        bgcolor="rgba(40,40,40,0.85)",
+        bordercolor="#ffffff",
+        borderwidth=1,
+        borderpad=5,
+        xanchor="left",
+        yanchor="bottom",
     )
 
     # Calculate y-axis range to zoom in on the data
