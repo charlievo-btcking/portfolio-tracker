@@ -2233,9 +2233,13 @@ def sidebar_editor(portfolio, prices):
                 acb_fmt   = f"${acb:,.4f}"   if 0 < acb   < 1 else f"${acb:,.2f}"
                 st.caption(f"Current price: {price_fmt}")
                 st.caption(f"AVG Price: {acb_fmt}")
-                st.caption(
-                    f"Market Value: ${current_value:,.2f} · "
-                    f"P&L: {pnl_icon} {pnl_sign}${pnl_usd:,.2f} ({pnl_sign}{pnl_pct:.1f}%)"
+                st.caption(f"Market Value: ${current_value:,.2f}")
+                pnl_color_hex = "#00d4aa" if pnl_usd >= 0 else "#ff6b35"
+                st.markdown(
+                    f'<span style="font-size:12px;color:{pnl_color_hex};">'
+                    f'P&L: {pnl_sign}${pnl_usd:,.2f} ({pnl_sign}{pnl_pct:.1f}%)'
+                    f'</span>',
+                    unsafe_allow_html=True
                 )
 
                 tgt    = st.number_input("Target % 1", value=float(h.get("target_pct", 0)),
