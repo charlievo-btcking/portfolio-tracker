@@ -324,8 +324,8 @@ DEFAULT_PORTFOLIO = {
     "holdings": [
         {"name": "MSFT",  "ticker": "MSFT",  "type": "stock",  "qty": 10,   "acb_usd": 380.0, "target_pct": 30.0, "target_pct_2": 25.0, "target_pct_3": 20.0, "fixed_pct": 0.0},
         {"name": "NVDA",  "ticker": "NVDA",  "type": "stock",  "qty": 10,   "acb_usd": 110.0, "target_pct": 25.0, "target_pct_2": 20.0, "target_pct_3": 15.0, "fixed_pct": 0.0},
-        {"name": "IBIT",  "ticker": "IBIT",  "type": "crypto", "qty": 20,   "acb_usd": 45.0,  "target_pct": 10.0, "target_pct_2": 12.0, "target_pct_3": 15.0, "fixed_pct": 0.0},
-        {"name": "ETHA",  "ticker": "ETHA",  "type": "crypto", "qty": 15,   "acb_usd": 20.0,  "target_pct": 5.0,  "target_pct_2": 7.0,  "target_pct_3": 10.0, "fixed_pct": 0.0},
+        {"name": "IBIT",  "ticker": "IBIT",  "type": "etf",    "qty": 20,   "acb_usd": 45.0,  "target_pct": 10.0, "target_pct_2": 12.0, "target_pct_3": 15.0, "fixed_pct": 0.0},
+        {"name": "ETHA",  "ticker": "ETHA",  "type": "etf",    "qty": 15,   "acb_usd": 20.0,  "target_pct": 5.0,  "target_pct_2": 7.0,  "target_pct_3": 10.0, "fixed_pct": 0.0},
         {"name": "LINK",  "ticker": "LINK",  "type": "crypto", "qty": 50,   "acb_usd": 12.0,  "target_pct": 5.0,  "target_pct_2": 6.0,  "target_pct_3": 8.0, "fixed_pct": 0.0},
         {"name": "SOL",   "ticker": "SOL",   "type": "crypto", "qty": 5,    "acb_usd": 130.0, "target_pct": 5.0,  "target_pct_2": 6.0,  "target_pct_3": 7.0, "fixed_pct": 0.0},
         {"name": "ENA",   "ticker": "ENA",   "type": "crypto", "qty": 100,  "acb_usd": 0.5,   "target_pct": 5.0,  "target_pct_2": 4.0,  "target_pct_3": 3.0, "fixed_pct": 0.0},
@@ -3581,7 +3581,7 @@ def main():
         ), unsafe_allow_html=True)
 
     # ── Holdings Table ──
-    st.markdown('<div class="section-title">Holdings</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-title">📋 Holdings</div>', unsafe_allow_html=True)
 
     # Build display table
     display_rows = []
@@ -3789,7 +3789,7 @@ def main():
                 st.info(f"🏆 Best strategy: {best_strat} · ⚠️ Review: {worst_strat}")
 
     # ── Charts ──
-    st.markdown('<div class="section-title">Allocation Analysis</div>',
+    st.markdown('<div class="section-title">📊 Allocation Analysis</div>',
                 unsafe_allow_html=True)
 
     with st.spinner("Loading volatility data..."):
@@ -3830,7 +3830,7 @@ def main():
             st.caption(f"Conviction chart error: {e}")
 
     # ── PnL History ──
-    st.markdown('<div class="section-title">PnL History (30 Days)</div>',
+    st.markdown('<div class="section-title">📈 PnL History (30 Days)</div>',
                 unsafe_allow_html=True)
 
     import json
@@ -3857,9 +3857,11 @@ def main():
     # ── Auto-refresh ──
     auto = st.checkbox("⏱ Auto-refresh every 60 seconds", value=False)
     if auto:
-        time.sleep(60)
-        st.cache_data.clear()
-        st.rerun()
+        st.markdown(
+            '<meta http-equiv="refresh" content="60">',
+            unsafe_allow_html=True
+        )
+        st.caption("🔄 Page will auto-refresh in 60 seconds")
 
     # ── Stock Fundamentals ──
     st.markdown('<div class="section-title">📊 Stock Health Monitor</div>', unsafe_allow_html=True)
