@@ -1010,6 +1010,13 @@ def waterfall_pnl_chart(df):
         .max().max() * 1.3, 15
     )
 
+    # Align zeros: both axes must have 0 at the same fraction of the plot height
+    # Formula: r_min = y_min * r_max / y_max  (derived from equal zero-fraction condition)
+    y_vals = list(df_plot["gain_usd"])
+    y_min  = min(y_vals) * 1.15
+    y_max  = max(max(y_vals) * 1.15, abs(min(y_vals)) * 0.08)  # small positive headroom
+    r_min_alloc = (y_min * max_alloc / y_max) if y_max != 0 else 0
+
     fig = go.Figure()
 
     # ── P&L bars ──
@@ -1093,6 +1100,7 @@ def waterfall_pnl_chart(df):
             tickformat=",.0f",
             gridcolor="#eeeeee",
             zeroline=False,
+            range=[y_min, y_max],
         ),
         yaxis2=dict(
             title=dict(text="Allocation %", font=dict(color="#f7931a")),
@@ -1102,7 +1110,8 @@ def waterfall_pnl_chart(df):
             side="right",
             gridcolor="rgba(0,0,0,0)",
             zeroline=False,
-            range=[0, max_alloc],
+            range=[r_min_alloc, max_alloc],
+            tickvals=[v for v in range(0, int(max_alloc) + 10, 10)],
         ),
         legend=dict(
             font=dict(size=11, color="#555555"),
