@@ -1039,12 +1039,16 @@ def waterfall_pnl_chart(df):
                   f"<span style='font-size:12px;color:{pnl_color};'>"
                   f"Total P&L: {sign}${total_pnl:,.0f}</span>"),
             font=dict(color="#f7931a", size=14, family="IBM Plex Mono"),
+            x=0,
+            xanchor="left",
+            pad=dict(l=8),
         ),
         paper_bgcolor="#ffffff",
         plot_bgcolor="#fafafa",
         font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=60, b=90, l=70, r=70),
+        margin=dict(t=60, b=90, l=80, r=40),
         height=440,
+        bargap=0.35,
         xaxis=dict(
             tickangle=-35,
             gridcolor="#eeeeee",
@@ -1057,16 +1061,12 @@ def waterfall_pnl_chart(df):
             tickprefix="$",
             tickformat=",.0f",
             gridcolor="#eeeeee",
-            zeroline=False,
+            zeroline=True,
+            zerolinecolor="#cccccc",
+            zerolinewidth=1,
             range=[y1_min, y1_max],
         ),
-        legend=dict(
-            font=dict(size=11, color="#555555"),
-            bgcolor="rgba(0,0,0,0)",
-            orientation="h",
-            y=-0.2,
-            x=0,
-        ),
+        showlegend=False,
     )
     return fig
 
