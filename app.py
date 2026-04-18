@@ -1264,6 +1264,176 @@ def conviction_vs_reality_chart(df):
     return fig
 
 
+def portfolio_heatmap(df):
+    """Treemap heatmap: size = value_usd, color = gain_pct."""
+    df_plot = df[df["type"] != "cash"].copy()
+    if df_plot.empty:
+        return None
+
+    df_plot["color_val"] = df_plot["gain_pct"].clip(-100, 100)
+    df_plot["label"] = df_plot.apply(
+        lambda r: f"{r['name']}<br>${r['value_usd']:,.0f}<br>{'+' if r['gain_pct']>=0 else ''}{r['gain_pct']:.1f}%",
+        axis=1
+    )
+
+    fig = go.Figure(go.Treemap(
+        labels=df_plot["label"],
+        parents=[""] * len(df_plot),
+        values=df_plot["value_usd"],
+        customdata=list(zip(
+            df_plot["gain_usd"],
+            df_plot["gain_pct"],
+            df_plot["value_usd"],
+            df_plot["cost_usd"],
+        )),
+        hovertemplate=(
+            "<b>%{label}</b><br>"
+            "Value: $%{customdata[2]:,.0f}<br>"
+            "Cost:  $%{customdata[3]:,.0f}<br>"
+            "P&L:   $%{customdata[0]:+,.0f} (%{customdata[1]:+.1f}%)"
+            "<extra></extra>"
+        ),
+        marker=dict(
+            colors=df_plot["color_val"],
+            colorscale=[
+                [0.0,  "#c0392b"],
+                [0.3,  "#e74c3c"],
+                [0.45, "#e67e22"],
+                [0.5,  "#f39c12"],
+                [0.6,  "#27ae60"],
+                [1.0,  "#00d4aa"],
+            ],
+            cmid=0,
+            cmin=-100,
+            cmax=100,
+            showscale=True,
+            colorbar=dict(
+                title=dict(text="Return %", font=dict(color="#888888", size=10, family="IBM Plex Mono")),
+                tickfont=dict(color="#888888", size=10, family="IBM Plex Mono"),
+                ticksuffix="%",
+                thickness=10,
+                len=0.8,
+            ),
+        ),
+        textfont=dict(family="IBM Plex Mono", size=12, color="#ffffff"),
+        textposition="middle center",
+        tiling=dict(packing="squarify", pad=3),
+    ))
+
+    fig.update_layout(
+        title=dict(
+            text="Portfolio Heatmap  "
+                 "<span style='font-size:11px;color:#888;'>size = value · color = P&L %</span>",
+            font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
+        ),
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#ffffff",
+        margin=dict(t=60, b=20, l=10, r=10),
+        height=440,
+    )
+    return fig
+
+
+def recovery_road_chart(df):
+    """Horizontal bar: % needed to recover to break-even (AVG price)."""
+    df_plot = df[(df["type"] != "cash") & (df["price_usd"] > 0)].copy()
+    if df_plot.empty:
+        return None
+
+    df_plot["recovery_pct"] = ((df_plot["acb_usd"] / df_plot["price_usd"]) - 1) * 100
+
+    df_loss   = df_plot[df_plot["recovery_pct"] > 0].sort_values("recovery_pct", ascending=True)
+    df_profit = df_plot[df_plot["recovery_pct"] <= 0].sort_values("recovery_pct", ascending=True)
+
+    fig = go.Figure()
+
+    if not df_loss.empty:
+        bar_colors = []
+        for v in df_loss["recovery_pct"]:
+            if v < 50:    bar_colors.append("#f39c12")
+            elif v < 100: bar_colors.append("#e67e22")
+            elif v < 200: bar_colors.append("#e74c3c")
+            else:         bar_colors.append("#c0392b")
+
+        fig.add_trace(go.Bar(
+            y=df_loss["name"],
+            x=df_loss["recovery_pct"],
+            orientation="h",
+            name="Needs recovery",
+            marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
+            text=[f"+{v:.0f}% to break-even" for v in df_loss["recovery_pct"]],
+            textposition="outside",
+            textfont=dict(size=10, family="IBM Plex Mono", color="#888888"),
+            hovertemplate=(
+                "<b>%{y}</b><br>"
+                "Need: +%{x:.1f}% to break-even<br>"
+                "AVG Price: $%{customdata[0]:,.4f}<br>"
+                "Current:   $%{customdata[1]:,.4f}"
+                "<extra></extra>"
+            ),
+            customdata=list(zip(df_loss["acb_usd"], df_loss["price_usd"])),
+        ))
+
+    if not df_profit.empty:
+        fig.add_trace(go.Bar(
+            y=df_profit["name"],
+            x=[0] * len(df_profit),
+            orientation="h",
+            name="Profitable ✅",
+            marker=dict(color="#00d4aa", opacity=0.3, line=dict(width=0)),
+            text=[f"✅ +{abs(v):.1f}% above cost" for v in df_profit["recovery_pct"]],
+            textposition="outside",
+            textfont=dict(size=10, family="IBM Plex Mono", color="#00d4aa"),
+            hovertemplate=(
+                "<b>%{y}</b><br>"
+                "Already profitable ✅<br>"
+                "AVG Price: $%{customdata[0]:,.4f}<br>"
+                "Current:   $%{customdata[1]:,.4f}"
+                "<extra></extra>"
+            ),
+            customdata=list(zip(df_profit["acb_usd"], df_profit["price_usd"])),
+        ))
+
+    for milestone, label in [(50, "+50%"), (100, "+100%"), (200, "+200%"), (300, "+300%")]:
+        max_recovery = df_loss["recovery_pct"].max() if not df_loss.empty else 0
+        if milestone <= max_recovery * 1.1:
+            fig.add_vline(
+                x=milestone,
+                line_color="#444444", line_width=1, line_dash="dot",
+                annotation_text=label,
+                annotation_position="top",
+                annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
+            )
+
+    fig.update_layout(
+        title=dict(
+            text="Recovery Road  "
+                 "<span style='font-size:11px;color:#888;'>% gain needed to break-even from current price</span>",
+            font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
+        ),
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#fafafa",
+        font=dict(family="IBM Plex Mono", color="#555555", size=11),
+        margin=dict(t=60, b=40, l=80, r=160),
+        height=max(380, len(df_plot) * 38 + 80),
+        xaxis=dict(
+            title="% needed to recover",
+            gridcolor="#eeeeee",
+            color="#888888",
+            ticksuffix="%",
+            zeroline=True,
+            zerolinecolor="#cccccc",
+        ),
+        yaxis=dict(
+            gridcolor="#eeeeee",
+            color="#888888",
+        ),
+        showlegend=False,
+        bargap=0.3,
+    )
+    return fig
+
+
 def combo_pnl_allocation_chart(df):
     """
     Combined chart showing P&L (bars, left Y) and Allocation % with
@@ -3892,6 +4062,21 @@ def main():
                             use_container_width=True, key="alloc_cv_v1")
         except Exception as e:
             st.caption(f"Conviction chart error: {e}")
+
+    # Row 3: Heatmap (left) + Recovery Road (right)
+    ch5, ch6 = st.columns(2)
+    with ch5:
+        try:
+            st.plotly_chart(portfolio_heatmap(df),
+                            use_container_width=True, key="alloc_heatmap_v1")
+        except Exception as e:
+            st.caption(f"Heatmap error: {e}")
+    with ch6:
+        try:
+            st.plotly_chart(recovery_road_chart(df),
+                            use_container_width=True, key="alloc_recovery_v1")
+        except Exception as e:
+            st.caption(f"Recovery road error: {e}")
 
     # ── PnL History ──
     st.markdown('<div class="section-title">📈 PnL History (30 Days)</div>',
