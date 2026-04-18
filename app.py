@@ -1361,9 +1361,10 @@ def recovery_road_chart(df):
             orientation="h",
             name="Needs recovery",
             marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
-            text=[f"+{v:.0f}% to break-even" for v in df_loss["recovery_pct"]],
-            textposition="outside",
-            textfont=dict(size=10, family="IBM Plex Mono", color="#888888"),
+            text=[f"+{v:.0f}%" for v in df_loss["recovery_pct"]],
+            textposition="auto",
+            textfont=dict(size=10, family="IBM Plex Mono", color="#ffffff"),
+            insidetextanchor="middle",
             hovertemplate=(
                 "<b>%{y}</b><br>"
                 "Need: +%{x:.1f}% to break-even<br>"
@@ -1381,7 +1382,7 @@ def recovery_road_chart(df):
             orientation="h",
             name="Profitable ✅",
             marker=dict(color="#00d4aa", opacity=0.3, line=dict(width=0)),
-            text=[f"✅ +{abs(v):.1f}% above cost" for v in df_profit["recovery_pct"]],
+            text=[f"✅ +{abs(v):.1f}% above AVG" for v in df_profit["recovery_pct"]],
             textposition="outside",
             textfont=dict(size=10, family="IBM Plex Mono", color="#00d4aa"),
             hovertemplate=(
@@ -1414,7 +1415,7 @@ def recovery_road_chart(df):
         paper_bgcolor="#ffffff",
         plot_bgcolor="#fafafa",
         font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=60, b=40, l=80, r=160),
+        margin=dict(t=60, b=40, l=80, r=20),
         height=max(380, len(df_plot) * 38 + 80),
         xaxis=dict(
             title="% needed to recover",
@@ -1423,6 +1424,7 @@ def recovery_road_chart(df):
             ticksuffix="%",
             zeroline=True,
             zerolinecolor="#cccccc",
+            range=[0, df_loss["recovery_pct"].max() * 1.08] if not df_loss.empty else [0, 100],
         ),
         yaxis=dict(
             gridcolor="#eeeeee",
