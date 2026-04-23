@@ -1111,149 +1111,146 @@ def waterfall_pnl_chart(df):
     return fig
 
 
-def conviction_vs_reality_chart(df):
+def risk_position_sizing_chart(df):
     """
-    Scatter: X = Target % 3 (highest conviction),
-             Y = Current Allocation %
-    Bubble size = abs(gain_usd)
-    Color = green if underweight (alloc < target3), red if overweight
-    Diagonal = perfect allocation line
+    Risk-Adjusted Position Sizing chart.
+    X = |P&L USD| (dollar exposure)
+    Y = Actual% / Target3% ratio (allocation vs conviction)
+    Bubble size = Value USD
+    Color = gain_pct (red = loss, green = profit)
     """
-    df_plot = df[(df["type"] != "cash") & (df["target_pct_3"] > 0)].copy()
-    df_all  = df[df["type"] != "cash"].copy()
+    df_plot = df[(df["type"] != "cash") & (df["qty"] > 0)].copy()
+    if df_plot.empty:
+        return None
 
-    # Assets with no target3 shown separately as grey dots
-    df_no_target = df_all[df_all["target_pct_3"] <= 0].copy()
+    df_has_target = df_plot[df_plot["target_pct_3"] > 0].copy()
+    df_no_target  = df_plot[df_plot["target_pct_3"] <= 0].copy()
 
-    if df_plot.empty and df_no_target.empty:
-        fig = go.Figure()
-        fig.update_layout(
-            paper_bgcolor="#ffffff", plot_bgcolor="#fafafa", height=440,
-            annotations=[dict(text="Set Target % 3 to see conviction chart",
-                x=0.5, y=0.5, xref="paper", yref="paper",
-                showarrow=False,
-                font=dict(size=13, color="#888888", family="IBM Plex Mono"))]
-        )
-        return fig
+    if df_has_target.empty:
+        return None
+
+    df_has_target["ratio"] = (df_has_target["alloc_pct"] / df_has_target["target_pct_3"]).round(3)
+    df_has_target["abs_pnl"] = df_has_target["gain_usd"].abs()
+
+    max_val = df_has_target["value_usd"].max()
+    bubble_sizes = (df_has_target["value_usd"] / max_val * 55 + 12).tolist()
+
+    colors = ["#00d4aa" if g >= 0 else "#ff6b35" for g in df_has_target["gain_pct"]]
 
     fig = go.Figure()
 
-    # Diagonal "perfect allocation" line
-    if not df_plot.empty:
-        max_val = max(
-            df_plot["target_pct_3"].max(),
-            df_plot["alloc_pct"].max(),
-            10
-        ) * 1.2
-        fig.add_trace(go.Scatter(
-            x=[0, max_val], y=[0, max_val],
-            mode="lines",
-            name="Perfect allocation",
-            line=dict(color="#cccccc", width=1.5, dash="dash"),
-            hoverinfo="skip",
-            showlegend=True,
-        ))
+    fig.add_trace(go.Scatter(
+        x=df_has_target["abs_pnl"],
+        y=df_has_target["ratio"],
+        mode="markers+text",
+        name="Holdings",
+        text=df_has_target["name"],
+        textposition="top center",
+        textfont=dict(size=11, family="IBM Plex Mono", color="#333333"),
+        marker=dict(
+            size=bubble_sizes,
+            color=colors,
+            opacity=0.85,
+            line=dict(width=2, color="#ffffff"),
+        ),
+        customdata=list(zip(
+            df_has_target["gain_usd"],
+            df_has_target["gain_pct"],
+            df_has_target["alloc_pct"],
+            df_has_target["target_pct_3"],
+            df_has_target["ratio"],
+            df_has_target["value_usd"],
+        )),
+        hovertemplate=(
+            "<b>%{text}</b><br>"
+            "P&L: $%{customdata[0]:+,.0f} (%{customdata[1]:+.1f}%)<br>"
+            "Actual: %{customdata[2]:.1f}% vs Target3: %{customdata[3]:.1f}%<br>"
+            "Allocation ratio: %{customdata[4]:.2f}x<br>"
+            "Value: $%{customdata[5]:,.0f}"
+            "<extra></extra>"
+        ),
+    ))
 
-    # Assets with Target 3 set
-    if not df_plot.empty:
-        max_bubble = df_plot["gain_usd"].abs().max()
-        if max_bubble == 0:
-            max_bubble = 1
-
-        colors = [
-            "#ff6b35" if row["alloc_pct"] > row["target_pct_3"]
-            else "#00d4aa"
-            for _, row in df_plot.iterrows()
-        ]
-        bubble_sizes = (
-            df_plot["gain_usd"].abs() / max_bubble * 40 + 10
-        ).clip(10, 50)
-
-        fig.add_trace(go.Scatter(
-            x=df_plot["target_pct_3"],
-            y=df_plot["alloc_pct"],
-            mode="markers+text",
-            name="Holdings",
-            text=df_plot["name"],
-            textposition="top center",
-            textfont=dict(size=11, family="IBM Plex Mono", color="#333333"),
-            marker=dict(
-                size=bubble_sizes,
-                color=colors,
-                opacity=0.85,
-                line=dict(width=2, color="#ffffff"),
-            ),
-            customdata=list(zip(
-                df_plot["alloc_pct"],
-                df_plot["target_pct_3"],
-                df_plot["gain_usd"],
-                df_plot["value_usd"],
-            )),
-            hovertemplate=(
-                "<b>%{text}</b><br>"
-                "Actual: %{customdata[0]:.1f}%<br>"
-                "Target 3: %{customdata[1]:.1f}%<br>"
-                "Gap: %{customdata[0]:.1f}% vs %{customdata[1]:.1f}%<br>"
-                "P&L: $%{customdata[2]:+,.0f}<br>"
-                "Value: $%{customdata[3]:,.0f}"
-                "<extra></extra>"
-            ),
-        ))
-
-    # Assets without Target 3 — grey ghost dots
     if not df_no_target.empty:
+        df_no_target["abs_pnl"] = df_no_target["gain_usd"].abs()
         fig.add_trace(go.Scatter(
-            x=[0] * len(df_no_target),
-            y=df_no_target["alloc_pct"],
+            x=df_no_target["abs_pnl"],
+            y=[1.0] * len(df_no_target),
             mode="markers+text",
             name="No target set",
             text=df_no_target["name"],
             textposition="top center",
             textfont=dict(size=10, family="IBM Plex Mono", color="#aaaaaa"),
-            marker=dict(size=12, color="#dddddd", opacity=0.6,
-                       line=dict(width=1, color="#bbbbbb")),
+            marker=dict(size=12, color="#dddddd", opacity=0.5,
+                        line=dict(width=1, color="#bbbbbb")),
             hovertemplate="<b>%{text}</b><br>No Target 3 set<extra></extra>",
         ))
 
-    # Quadrant annotations
+    fig.add_hline(
+        y=1.0,
+        line_color="#888888", line_width=1.5, line_dash="dash",
+        annotation_text="Perfect allocation",
+        annotation_position="right",
+        annotation_font=dict(size=9, color="#888888", family="IBM Plex Mono"),
+    )
+
+    fig.add_annotation(
+        x=0.02, y=0.98, xref="paper", yref="paper",
+        text="✂️ Overweight · small exposure",
+        showarrow=False,
+        font=dict(size=9, color="#cc3300", family="IBM Plex Mono"),
+        xanchor="left", yanchor="top",
+        bgcolor="rgba(255,224,212,0.7)", borderpad=3,
+    )
     fig.add_annotation(
         x=0.98, y=0.98, xref="paper", yref="paper",
-        text="⬆ Overweight",
+        text="🔥 Overweight · big loss",
         showarrow=False,
-        font=dict(size=10, color="#cc3300", family="IBM Plex Mono"),
+        font=dict(size=9, color="#cc3300", family="IBM Plex Mono"),
         xanchor="right", yanchor="top",
         bgcolor="rgba(255,224,212,0.7)", borderpad=3,
     )
     fig.add_annotation(
-        x=0.98, y=0.02, xref="paper", yref="paper",
-        text="⬇ Underweight",
+        x=0.02, y=0.02, xref="paper", yref="paper",
+        text="💧 Underweight · DCA candidate",
         showarrow=False,
-        font=dict(size=10, color="#007a5e", family="IBM Plex Mono"),
-        xanchor="right", yanchor="bottom",
+        font=dict(size=9, color="#007a5e", family="IBM Plex Mono"),
+        xanchor="left", yanchor="bottom",
         bgcolor="rgba(212,245,238,0.7)", borderpad=3,
+    )
+    fig.add_annotation(
+        x=0.98, y=0.02, xref="paper", yref="paper",
+        text="⚠️ Underweight · re-evaluate",
+        showarrow=False,
+        font=dict(size=9, color="#8a6d00", family="IBM Plex Mono"),
+        xanchor="right", yanchor="bottom",
+        bgcolor="rgba(255,248,204,0.7)", borderpad=3,
     )
 
     fig.update_layout(
         title=dict(
-            text="Conviction vs Reality  "
+            text="Risk-Adjusted Position Sizing  "
                  "<span style='font-size:11px;color:#888;'>"
-                 "X = Target 3 · Y = Actual · bubble = |P&L|</span>",
+                 "X = |P&L USD| · Y = Actual/Target3 ratio · bubble = value</span>",
             font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
         ),
         paper_bgcolor="#ffffff",
         plot_bgcolor="#fafafa",
         font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=60, b=70, l=60, r=30),
+        margin=dict(t=60, b=70, l=70, r=30),
         height=440,
         xaxis=dict(
-            title="Target % 3 (Highest Conviction)",
+            title="| P&L | (USD)",
             gridcolor="#eeeeee", color="#888888",
-            ticksuffix="%", zeroline=False,
+            tickprefix="$", tickformat=",.0f",
+            zeroline=False,
         ),
         yaxis=dict(
-            title="Current Allocation %",
+            title="Actual % / Target % 3 (ratio)",
             gridcolor="#eeeeee", color="#888888",
-            ticksuffix="%", zeroline=False,
+            tickformat=".1f",
+            ticksuffix="x",
+            zeroline=False,
         ),
         legend=dict(
             font=dict(size=11, color="#555555"),
@@ -3911,10 +3908,10 @@ def main():
             st.caption(f"Waterfall error: {e}")
     with ch4:
         try:
-            st.plotly_chart(conviction_vs_reality_chart(df),
-                            use_container_width=True, key="alloc_cv_v1")
+            st.plotly_chart(risk_position_sizing_chart(df),
+                            use_container_width=True, key="alloc_risk_pos_v1")
         except Exception as e:
-            st.caption(f"Conviction chart error: {e}")
+            st.caption(f"Risk position chart error: {e}")
 
     # Row 3: Heatmap (left) + Recovery Road (right)
     ch5, ch6 = st.columns(2)
