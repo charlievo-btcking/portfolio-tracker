@@ -966,10 +966,17 @@ def pie_chart(df):
     fig.update_traces(automargin=True)
 
     fig.update_layout(
+        title=dict(
+            text="Portfolio Allocation",
+            font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
+            x=0,
+            xanchor="left",
+            pad=dict(l=8),
+        ),
         paper_bgcolor="#ffffff",
         plot_bgcolor="#ffffff",
         font=dict(family="IBM Plex Mono", color="#333333"),
-        margin=dict(t=80, b=80, l=120, r=120),
+        margin=dict(t=60, b=80, l=120, r=120),
         height=480,
         showlegend=False,
         annotations=[
