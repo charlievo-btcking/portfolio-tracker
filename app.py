@@ -1340,10 +1340,15 @@ def recovery_road_chart(df):
     if df_plot.empty:
         return None
 
-    df_plot["recovery_pct"] = ((df_plot["acb_usd"] / df_plot["price_usd"]) - 1) * 100
+    # For losing positions: % needed to recover = (acb/price - 1)*100
+    # Derived from gain_pct to stay consistent with holdings table:
+    # gain_pct = (price/acb - 1)*100  →  recovery = -gain_pct / (1 + gain_pct/100)
+    df_plot["recovery_pct"] = df_plot["gain_pct"].apply(
+        lambda g: round(-g / (1 + g / 100), 2) if g < 0 else round(g, 2)
+    )
 
-    df_loss   = df_plot[df_plot["recovery_pct"] > 0].sort_values("recovery_pct", ascending=True)
-    df_profit = df_plot[df_plot["recovery_pct"] <= 0].sort_values("recovery_pct", ascending=True)
+    df_loss   = df_plot[df_plot["gain_pct"] < 0].sort_values("recovery_pct", ascending=True)
+    df_profit = df_plot[df_plot["gain_pct"] >= 0].sort_values("gain_pct", ascending=False)
 
     fig = go.Figure()
 
@@ -1382,7 +1387,7 @@ def recovery_road_chart(df):
             orientation="h",
             name="Profitable ✅",
             marker=dict(color="#00d4aa", opacity=0.3, line=dict(width=0)),
-            text=[f"✅ +{abs(v):.1f}% above AVG" for v in df_profit["recovery_pct"]],
+            text=[f"✅ +{v:.1f}% profit" for v in df_profit["gain_pct"]],
             textposition="outside",
             textfont=dict(size=10, family="IBM Plex Mono", color="#00d4aa"),
             hovertemplate=(
