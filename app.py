@@ -1977,9 +1977,9 @@ def generate_holdings_table(display_df, df):
         f'<th style="{TH_SORT}" data-sortable="true">Value (CAD)</th>'
         f'<th style="{TH_SORT}" data-sortable="true">P&amp;L (USD)</th>'
         f'<th style="{TH_SORT}" data-sortable="true">Actual %</th>'
-        f'<th style="{TH}">Target % 1</th>'
-        f'<th style="{TH}">Target % 2</th>'
-        f'<th style="{TH}">Target % 3</th>'
+        f'<th style="{TH}">Target 1</th>'
+        f'<th style="{TH}">Target 2</th>'
+        f'<th style="{TH}">Target 3</th>'
         "</tr></thead><tbody>"
     )
 
