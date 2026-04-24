@@ -2892,14 +2892,14 @@ def fetch_crypto_global() -> dict:
             _total_usd = g.get("total_market_cap", {}).get("usd") or 0
             result["total_mcap"] = _total_usd
             try:
-                _coins = requests.get(
-                    "https://api.coingecko.com/api/v3/simple/price"
-                    "?ids=bitcoin,ethereum&vs_currencies=usd&include_market_cap=true",
+                _markets = requests.get(
+                    "https://api.coingecko.com/api/v3/coins/markets"
+                    "?vs_currency=usd&ids=bitcoin,ethereum&order=market_cap_desc&per_page=2&page=1",
                     timeout=8,
                     headers={"accept": "application/json"},
                 ).json()
-                _btc_mcap = _coins.get("bitcoin", {}).get("usd_market_cap", 0) or 0
-                _eth_mcap = _coins.get("ethereum", {}).get("usd_market_cap", 0) or 0
+                _btc_mcap = next((c["market_cap"] for c in _markets if c["id"] == "bitcoin"), 0) or 0
+                _eth_mcap = next((c["market_cap"] for c in _markets if c["id"] == "ethereum"), 0) or 0
                 result["total_2"] = _total_usd - _btc_mcap - _eth_mcap if _total_usd > 0 else None
             except Exception:
                 _mcap_pct = g.get("market_cap_percentage", {})
