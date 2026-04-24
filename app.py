@@ -3387,7 +3387,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
             bg, fg = "#d4f5ee", "#007a5e"
             reason = reasons_bull[0] if reasons_bull else "multiple bullish signals"
         elif score >= 1:
-            action = "HOLD ↗"
+            action = "HOLD +"
             bg, fg = "#e8f4ff", "#1a6bbf"
             reason = reasons_bull[0] if reasons_bull else "conditions stable"
         elif score >= -1:
