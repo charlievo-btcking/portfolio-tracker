@@ -11,7 +11,6 @@ import requests
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
-import plotly.express as px
 import json
 import os
 import uuid
@@ -65,13 +64,13 @@ html, body, [class*="css"] {
 /* Metric cards */
 .metric-row {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
     gap: 12px;
     margin-bottom: 24px;
 }
 @media (max-width: 768px) {
     .metric-row {
-        grid-template-columns: repeat(2, 1fr) !important;
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) !important;
         gap: 8px !important;
     }
 }
@@ -834,6 +833,8 @@ def build_holdings_df(holdings, prices, usdcad):
         acb_usd  = h["acb_usd"]
         target   = h["target_pct"]
         htype    = h["type"]
+        if qty == 0 and htype != "cash":
+            continue
 
         if htype == "cash":
             # Cash stored in USD equivalent
@@ -1340,7 +1341,12 @@ def portfolio_heatmap(df):
 
 def recovery_road_chart(df):
     """Horizontal bar: % needed to recover to break-even (AVG price)."""
-    df_plot = df[(df["type"] != "cash") & (df["price_usd"] > 0)].copy()
+    df_plot = df[
+        (df["type"] != "cash") &
+        (df["price_usd"] > 0) &
+        (df["qty"] > 0) &
+        (df["acb_usd"] > 0)
+    ].copy()
     if df_plot.empty:
         return None
 
@@ -2883,6 +2889,11 @@ def fetch_crypto_global() -> dict:
             result["btc_dom"]     = g["market_cap_percentage"].get("btc")
             result["total_mcap"]  = g.get("total_market_cap", {}).get("usd")
             result["mcap_change"] = g.get("market_cap_change_percentage_24h_usd")
+            _total_usd = g.get("total_market_cap", {}).get("usd") or 0
+            _mcap_pct   = g.get("market_cap_percentage", {})
+            _btc_pct    = (_mcap_pct.get("btc") or 0) / 100
+            _eth_pct    = (_mcap_pct.get("eth") or 0) / 100
+            result["total_2"] = _total_usd * (1 - _btc_pct - _eth_pct) if _total_usd > 0 else None
             break
         except Exception:
             time.sleep(2)
@@ -4086,7 +4097,10 @@ def main():
                 f'</div></div>'
             )
 
-        b1, b2, b3 = st.columns(3)
+        _t2 = global_data.get("total_2") or 0
+        _t2_str = f"${_t2/1e12:.2f}T" if _t2 >= 1e12 else (f"${_t2/1e9:.1f}B" if _t2 >= 1e9 else "N/A")
+
+        b1, b2, b3, b4 = st.columns(4)
         with b1:
             st.markdown(_crypto_card(
                 color=fng_color,
@@ -4111,6 +4125,16 @@ def main():
                 value_color="#ffffff",
                 sub=chg_str,
                 sub_color=chg_color,
+                value_size="28px",
+            ), unsafe_allow_html=True)
+        with b4:
+            st.markdown(_crypto_card(
+                color="#ab47bc",
+                title="Total Mcap Excl. BTC &amp; ETH",
+                value=_t2_str,
+                value_color="#ffffff",
+                sub="Altcoin market size",
+                sub_color="#888888",
                 value_size="28px",
             ), unsafe_allow_html=True)
 
