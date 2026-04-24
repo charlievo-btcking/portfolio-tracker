@@ -2890,10 +2890,22 @@ def fetch_crypto_global() -> dict:
             result["total_mcap"]  = g.get("total_market_cap", {}).get("usd")
             result["mcap_change"] = g.get("market_cap_change_percentage_24h_usd")
             _total_usd = g.get("total_market_cap", {}).get("usd") or 0
-            _mcap_pct   = g.get("market_cap_percentage", {})
-            _btc_pct    = (_mcap_pct.get("btc") or 0) / 100
-            _eth_pct    = (_mcap_pct.get("eth") or 0) / 100
-            result["total_2"] = _total_usd * (1 - _btc_pct - _eth_pct) if _total_usd > 0 else None
+            result["total_mcap"] = _total_usd
+            try:
+                _coins = requests.get(
+                    "https://api.coingecko.com/api/v3/simple/price"
+                    "?ids=bitcoin,ethereum&vs_currencies=usd&include_market_cap=true",
+                    timeout=8,
+                    headers={"accept": "application/json"},
+                ).json()
+                _btc_mcap = _coins.get("bitcoin", {}).get("usd_market_cap", 0) or 0
+                _eth_mcap = _coins.get("ethereum", {}).get("usd_market_cap", 0) or 0
+                result["total_2"] = _total_usd - _btc_mcap - _eth_mcap if _total_usd > 0 else None
+            except Exception:
+                _mcap_pct = g.get("market_cap_percentage", {})
+                _btc_pct  = (_mcap_pct.get("btc") or 0) / 100
+                _eth_pct  = (_mcap_pct.get("eth") or 0) / 100
+                result["total_2"] = _total_usd * (1 - _btc_pct - _eth_pct) if _total_usd > 0 else None
             break
         except Exception:
             time.sleep(2)
