@@ -361,7 +361,7 @@ def _load_and_fix_local() -> dict:
                 with open(PORTFOLIO_FILE, "w") as f:
                     json.dump(data, f, indent=2)
             return data
-        except:
+        except Exception:
             pass
     return DEFAULT_PORTFOLIO.copy()
 
@@ -478,8 +478,7 @@ def load_portfolio() -> dict:
     if "portfolio_cache" in st.session_state and not force_reload:
         # Check if cache is stale (older than 5 minutes)
         cache_time = st.session_state.get("_cache_time", 0)
-        import time as _time
-        if _time.time() - cache_time < 300:  # 5 minutes
+        if time.time() - cache_time < 300:  # 5 minutes
             return st.session_state["portfolio_cache"]
         # Cache stale — force reload
         force_reload = True
@@ -489,8 +488,7 @@ def load_portfolio() -> dict:
 
     if gsheet_data is not None and gsheet_data.get("holdings"):
         st.session_state["portfolio_cache"] = gsheet_data
-        import time as _time
-        st.session_state["_cache_time"] = _time.time()
+        st.session_state["_cache_time"] = time.time()
         # Cache to local JSON as backup
         try:
             with open(PORTFOLIO_FILE, "w") as f:
@@ -996,51 +994,6 @@ def pie_chart(df):
         ],
     )
 
-    return fig
-
-def bar_chart(df):
-    df_chart = df[df["type"] != "cash"].reset_index(drop=True)
-    colors = CHART_COLORS[:len(df_chart)]
-    fig = go.Figure()
-    fig.add_trace(go.Bar(
-        x=df_chart["name"], y=df_chart["alloc_pct"],
-        name="Actual", marker_color=colors, opacity=0.85,
-    ))
-    fig.add_trace(go.Scatter(
-        x=df_chart["name"], y=df_chart["target_pct"],
-        name="Target 1", mode="markers",
-        marker=dict(symbol="diamond", size=10, color="#ffd699",
-                    line=dict(width=1.5, color="#ffd699")),
-    ))
-    fig.add_trace(go.Scatter(
-        x=df_chart["name"], y=df_chart["target_pct_2"],
-        name="Target 2", mode="markers",
-        marker=dict(symbol="diamond", size=10, color="#f7931a",
-                    line=dict(width=1.5, color="#f7931a")),
-    ))
-    fig.add_trace(go.Scatter(
-        x=df_chart["name"], y=df_chart["target_pct_3"],
-        name="Target 3", mode="markers",
-        marker=dict(symbol="diamond", size=12, color="#c4600a",
-                    line=dict(width=1.5, color="#c4600a")),
-    ))
-    fig.update_layout(
-        paper_bgcolor="#ffffff",
-        plot_bgcolor="#fafafa",
-        font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=30, b=80, l=50, r=50),
-        height=400,
-        xaxis=dict(tickangle=-45, gridcolor="#eeeeee", color="#888888",
-                   tickfont=dict(color="#888888")),
-        yaxis=dict(
-            range=[0, max(df_chart[["target_pct", "target_pct_2", "target_pct_3",
-                                     "alloc_pct"]].max().max() * 1.15, 30)],
-            gridcolor="#eeeeee", color="#888888", ticksuffix="%",
-            tickfont=dict(color="#888888"),
-        ),
-        legend=dict(font=dict(size=11, color="#555555"), bgcolor="rgba(0,0,0,0)"),
-        barmode="group",
-    )
     return fig
 
 def waterfall_pnl_chart(df):
@@ -3962,7 +3915,6 @@ def main():
     st.markdown('<div class="section-title">📈 PnL History (30 Days)</div>',
                 unsafe_allow_html=True)
 
-    import json
     holdings_json = json.dumps(portfolio["holdings"])
 
     holdings_hash = str(hash(holdings_json))[:8]
