@@ -22,7 +22,7 @@ from google.oauth2.service_account import Credentials
 # ─── Page config ────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="Charlie Vo's Portfolio Tracker",
-    page_icon="₿",
+    page_icon="💎",
     layout="wide",
     initial_sidebar_state="collapsed"
 )
