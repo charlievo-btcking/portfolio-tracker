@@ -2391,6 +2391,22 @@ def sidebar_editor(portfolio, prices):
                             st.success(f"✅ Sold {sell_qty:.2f} {h['ticker']} @ ${sell_price:.2f} | P&L: {pnl_sign}${realized_pnl:,.2f}")
                             st.rerun()
 
+                # ── Delete Asset ──
+                st.markdown("---")
+                if st.button(f"🗑 Remove {h['ticker']} from portfolio",
+                             key=f"del_asset_{i}",
+                             help="Permanently remove this asset from your portfolio"):
+                    fresh = load_portfolio()
+                    fresh["holdings"] = [
+                        x for x in fresh["holdings"]
+                        if x["ticker"].upper() != h["ticker"].upper()
+                    ]
+                    save_portfolio(fresh)
+                    st.session_state["portfolio_cache"] = fresh
+                    st.session_state["_gsheet_reload"] = True
+                    st.success(f"✅ {h['ticker']} removed from portfolio")
+                    st.rerun()
+
                 updated_holdings.append({
                     "name": asset, "ticker": asset, "type": selected_type,
                     "qty": float(h["qty"]), "acb_usd": float(h["acb_usd"]),
