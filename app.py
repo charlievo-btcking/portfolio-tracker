@@ -2180,10 +2180,9 @@ def sidebar_editor(portfolio, prices):
                     st.success(f"✅ +${_add_amount:,.2f} added to Cash · Total: ${_current_cash + _add_amount:,.2f}")
                     st.rerun()
 
-                value_usd = st.session_state[f"v_usd_{i}"]
                 updated_holdings.append({
                     "name": h["name"], "ticker": h["ticker"], "type": "cash",
-                    "qty": value_usd, "acb_usd": 1.0,
+                    "qty": float(h["qty"]), "acb_usd": 1.0,
                     "target_pct": h.get("target_pct", 0),
                     "target_pct_2": h.get("target_pct_2", 0),
                     "target_pct_3": h.get("target_pct_3", 0),
