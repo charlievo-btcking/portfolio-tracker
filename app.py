@@ -894,25 +894,6 @@ def build_holdings_df(holdings, prices, usdcad):
 
     return df, total_usd
 
-# ─── Rebalancing calculator ───────────────────────────────────────────────────
-def calc_rebalance(df, total_usd):
-    actions = []
-    for _, row in df.iterrows():
-        if row["type"] == "cash":
-            continue
-        target_val = total_usd * row["target_pct"] / 100
-        diff_usd   = target_val - row["value_usd"]
-        diff_units = diff_usd / row["price_usd"] if row["price_usd"] > 0 else 0
-        actions.append({
-            "Asset":        row["name"],
-            "Current %":    f"{row['alloc_pct']:.1f}%",
-            "Target %":     f"{row['target_pct']:.1f}%",
-            "Action":       "BUY" if diff_usd > 0 else "SELL",
-            "Amount (USD)": abs(diff_usd),
-            "Units":        abs(diff_units),
-        })
-    return pd.DataFrame(actions)
-
 # ─── Charts ───────────────────────────────────────────────────────────────────
 CHART_COLORS = [
     "#f7931a",  # Bitcoin orange - MSFT
