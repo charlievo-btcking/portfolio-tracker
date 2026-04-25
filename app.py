@@ -2159,20 +2159,25 @@ def sidebar_editor(portfolio, prices):
                 def _on_cad_change(idx=i, rate=usdcad_rate):
                     st.session_state[f"v_usd_{idx}"] = st.session_state[f"v_cad_{idx}"] / rate
 
-                st.number_input("Value (USD)", min_value=0.0, format="%.2f",
+                _current_cash = float(h["qty"])
+                st.caption(f"Current cash: ${_current_cash:,.2f}")
+                st.number_input("Add Amount (USD)", min_value=0.0, format="%.2f",
                                 key=f"v_usd_{i}", on_change=_on_usd_change)
-                st.number_input("Value (CAD)", min_value=0.0, format="%.2f",
+                st.number_input("Add Amount (CAD)", min_value=0.0, format="%.2f",
                                 key=f"v_cad_{i}", on_change=_on_cad_change)
 
                 if st.button("💾 Save Cash", key=f"save_cash_{i}"):
+                    _add_amount = st.session_state[f"v_usd_{i}"]
                     fresh = load_portfolio()
                     for holding in fresh["holdings"]:
                         if holding["type"] == "cash":
-                            holding["qty"] = st.session_state[f"v_usd_{i}"]
+                            holding["qty"] = float(holding["qty"]) + _add_amount
                             break
                     save_portfolio(fresh)
                     st.session_state["portfolio_cache"] = fresh
-                    st.success("✅ Cash saved!")
+                    st.session_state[f"v_usd_{i}"] = 0.0
+                    st.session_state[f"v_cad_{i}"] = 0.0
+                    st.success(f"✅ +${_add_amount:,.2f} added to Cash · Total: ${_current_cash + _add_amount:,.2f}")
                     st.rerun()
 
                 value_usd = st.session_state[f"v_usd_{i}"]
