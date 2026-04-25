@@ -447,7 +447,8 @@ def load_from_gsheet() -> dict | None:
     try:
         meta_records = sh.worksheet("meta").get_all_records()
         if meta_records:
-            data["usd_cad_rate"] = float(meta_records[0].get("usd_cad_rate", 1.38))
+            data["usd_cad_rate"]       = float(meta_records[0].get("usd_cad_rate", 1.38))
+            data["realized_pnl_total"] = float(meta_records[0].get("realized_pnl_total", 0) or 0)
     except Exception:
         pass
 
@@ -625,8 +626,9 @@ def save_portfolio(data: dict):
             meta_sheet = sh.worksheet("meta")
             meta_sheet.clear()
             meta_sheet.update([
-                ["usd_cad_rate"],
-                [float(data.get("usd_cad_rate", 1.38))],
+                ["usd_cad_rate", "realized_pnl_total"],
+                [float(data.get("usd_cad_rate", 1.38)),
+                 float(data.get("realized_pnl_total", 0) or 0)],
             ])
             break
         except Exception as e:
@@ -2397,14 +2399,39 @@ def sidebar_editor(portfolio, prices):
                              key=f"del_asset_{i}",
                              help="Permanently remove this asset from your portfolio"):
                     fresh = load_portfolio()
+
+                    # Calculate realized P&L
+                    _current_price  = prices.get(h["ticker"], 0)
+                    _remaining_value = _current_price * float(h["qty"])
+                    _acb_total      = float(h["qty"]) * float(h["acb_usd"])
+                    _realized_pnl   = _remaining_value - _acb_total
+
+                    # Add remaining value to CASH
+                    for _hh in fresh["holdings"]:
+                        if _hh["ticker"].upper() == "CASH":
+                            _hh["qty"] = float(_hh["qty"]) + _remaining_value
+                            break
+
+                    # Accumulate realized P&L in meta
+                    fresh["realized_pnl_total"] = float(
+                        fresh.get("realized_pnl_total", 0) or 0
+                    ) + _realized_pnl
+
+                    # Remove asset
                     fresh["holdings"] = [
                         x for x in fresh["holdings"]
                         if x["ticker"].upper() != h["ticker"].upper()
                     ]
+
                     save_portfolio(fresh)
                     st.session_state["portfolio_cache"] = fresh
                     st.session_state["_gsheet_reload"] = True
-                    st.success(f"✅ {h['ticker']} removed from portfolio")
+                    _pnl_sign = "+" if _realized_pnl >= 0 else ""
+                    st.success(
+                        f"✅ {h['ticker']} removed · "
+                        f"${_remaining_value:,.2f} → CASH · "
+                        f"Realized P&L: {_pnl_sign}${_realized_pnl:,.2f}"
+                    )
                     st.rerun()
 
                 updated_holdings.append({
@@ -3573,6 +3600,9 @@ def main():
     total_cost  = df["cost_usd"].sum()
     total_gain  = total_usd - total_cost
     total_gain_pct = (total_gain / total_cost * 100) if total_cost > 0 else 0
+    _realized_pnl_total  = portfolio.get("realized_pnl_total", 0) or 0
+    total_gain_combined  = total_gain + _realized_pnl_total
+    total_gain_pct_combined = (total_gain_combined / total_cost * 100) if total_cost > 0 else 0.0
     alert_count = df["alert"].sum()
 
     # ── Top metrics ──
@@ -3634,17 +3664,24 @@ def main():
 
     # Card 2 — Unrealized P&L (GREEN or RED)
     with m2:
-        g_pos  = total_gain >= 0
+        g_pos  = total_gain_combined >= 0
         g_bg   = ("linear-gradient(135deg,#1a2e1a 0%,#1e3a1e 50%,#0f4020 100%)" if g_pos
                   else "linear-gradient(135deg,#2e1a1a 0%,#3a1e1e 50%,#401010 100%)")
         g_acc  = "#00d4aa" if g_pos else "#ff6b35"
         g_sign = "+" if g_pos else ""
         g_arr  = "▲" if g_pos else "▼"
+        _realized_sub = (
+            f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:10px;'
+            f'color:#888888;margin-top:4px;">'
+            f'Realized: {"+" if _realized_pnl_total >= 0 else ""}${_realized_pnl_total:,.0f}</div>'
+            if _realized_pnl_total != 0 else ""
+        )
         st.markdown(_card(
             bg=g_bg, border=g_acc, accent=g_acc,
-            body_html = f'<div style="{CARD_TTL} color:{g_acc};">Unrealized P&amp;L</div>'
-                        f'<div style="{CARD_VAL}">{g_sign}${total_gain:,.0f}</div>'
-                        f'<div style="{CARD_SUB} color:{g_acc};font-size:18px;font-weight:600;">{g_arr} {g_sign}{total_gain_pct:.1f}%</div>'
+            body_html = f'<div style="{CARD_TTL} color:{g_acc};">Total P&amp;L</div>'
+                        f'<div style="{CARD_VAL}">{g_sign}${total_gain_combined:,.0f}</div>'
+                        f'<div style="{CARD_SUB} color:{g_acc};font-size:18px;font-weight:600;">{g_arr} {g_sign}{total_gain_pct_combined:.1f}%</div>'
+                        + _realized_sub
         ), unsafe_allow_html=True)
 
     # Card 3 — 7-Day P&L (PURPLE always)
