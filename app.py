@@ -2303,6 +2303,13 @@ def sidebar_editor(portfolio, prices):
                                     holding["acb_usd"] = new_acb
                                     break
 
+                            # Deduct buy cost from CASH
+                            _buy_total = buy_price * buy_qty
+                            for _ch in fresh["holdings"]:
+                                if _ch["ticker"].upper() == "CASH":
+                                    _ch["qty"] = max(0.0, float(_ch["qty"]) - _buy_total)
+                                    break
+
                             fresh.setdefault("trades", []).append({
                                 "id":           str(uuid.uuid4()),
                                 "date":         str(buy_date),
@@ -2367,6 +2374,13 @@ def sidebar_editor(portfolio, prices):
                                         st.stop()
                                     realized_pnl = (sell_price - holding["acb_usd"]) * sell_qty
                                     holding["qty"] -= sell_qty
+                                    break
+
+                            # Add sell proceeds to CASH
+                            _sell_total = sell_price * sell_qty
+                            for _ch in fresh["holdings"]:
+                                if _ch["ticker"].upper() == "CASH":
+                                    _ch["qty"] = float(_ch["qty"]) + _sell_total
                                     break
 
                             fresh.setdefault("trades", []).append({
