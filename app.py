@@ -2173,12 +2173,77 @@ def sidebar_editor(portfolio, prices):
                         if holding["type"] == "cash":
                             holding["qty"] = float(holding["qty"]) + _add_amount
                             break
+                    fresh.setdefault("trades", []).append({
+                        "id":           str(uuid.uuid4()),
+                        "date":         str(datetime.now().date()),
+                        "ticker":       "CASH",
+                        "action":       "BUY",
+                        "qty":          _add_amount,
+                        "price_usd":    1.0,
+                        "total_usd":    _add_amount,
+                        "fees_usd":     0.0,
+                        "notes":        "Cash deposit",
+                        "emotion":      "neutral",
+                        "strategy":     "other",
+                        "realized_pnl": None,
+                    })
                     save_portfolio(fresh)
                     st.session_state["portfolio_cache"] = fresh
                     st.session_state[f"v_usd_{i}"] = 0.0
                     st.session_state[f"v_cad_{i}"] = 0.0
                     st.success(f"✅ +${_add_amount:,.2f} added to Cash · Total: ${_current_cash + _add_amount:,.2f}")
                     st.rerun()
+
+                st.markdown("---")
+                # ── Withdraw Cash ──
+                if f"wd_usd_{i}" not in st.session_state:
+                    st.session_state[f"wd_usd_{i}"] = 0.0
+                if f"wd_cad_{i}" not in st.session_state:
+                    st.session_state[f"wd_cad_{i}"] = 0.0
+
+                def _on_wd_usd_change(idx=i, rate=usdcad_rate):
+                    st.session_state[f"wd_cad_{idx}"] = st.session_state[f"wd_usd_{idx}"] * rate
+
+                def _on_wd_cad_change(idx=i, rate=usdcad_rate):
+                    st.session_state[f"wd_usd_{idx}"] = st.session_state[f"wd_cad_{idx}"] / rate
+
+                st.number_input("Withdraw Amount (USD)", min_value=0.0, format="%.2f",
+                                key=f"wd_usd_{i}", on_change=_on_wd_usd_change)
+                st.number_input("Withdraw Amount (CAD)", min_value=0.0, format="%.2f",
+                                key=f"wd_cad_{i}", on_change=_on_wd_cad_change)
+
+                if st.button("💸 Withdraw Cash", key=f"withdraw_cash_{i}"):
+                    _wd_amount = st.session_state[f"wd_usd_{i}"]
+                    if _wd_amount <= 0:
+                        st.error("Enter a withdrawal amount greater than 0.")
+                    elif _wd_amount > _current_cash:
+                        st.error(f"Insufficient cash. Available: ${_current_cash:,.2f}")
+                    else:
+                        fresh = load_portfolio()
+                        for holding in fresh["holdings"]:
+                            if holding["type"] == "cash":
+                                holding["qty"] = max(0.0, float(holding["qty"]) - _wd_amount)
+                                break
+                        fresh.setdefault("trades", []).append({
+                            "id":           str(uuid.uuid4()),
+                            "date":         str(datetime.now().date()),
+                            "ticker":       "CASH",
+                            "action":       "SELL",
+                            "qty":          _wd_amount,
+                            "price_usd":    1.0,
+                            "total_usd":    _wd_amount,
+                            "fees_usd":     0.0,
+                            "notes":        "Cash withdrawal",
+                            "emotion":      "neutral",
+                            "strategy":     "other",
+                            "realized_pnl": 0.0,
+                        })
+                        save_portfolio(fresh)
+                        st.session_state["portfolio_cache"] = fresh
+                        st.session_state[f"wd_usd_{i}"] = 0.0
+                        st.session_state[f"wd_cad_{i}"] = 0.0
+                        st.success(f"✅ -${_wd_amount:,.2f} withdrawn · Remaining: ${_current_cash - _wd_amount:,.2f}")
+                        st.rerun()
 
                 updated_holdings.append({
                     "name": h["name"], "ticker": h["ticker"], "type": "cash",
