@@ -1576,63 +1576,9 @@ def risk_reward_chart(df, vol_data: dict = None):
     return fig
 
 
-def actual_vs_fixed_bar_chart(df):
-    df_chart = df[df["type"] != "cash"].copy()
-    df_chart = df_chart.sort_values("alloc_pct", ascending=True)
-
-    actual_colors = [
-        "#00d4aa" if row["alloc_pct"] >= row["fixed_pct"]
-        else "#ff6b35"
-        for _, row in df_chart.iterrows()
-    ]
-
-    fig = go.Figure()
-
-    fig.add_trace(go.Bar(
-        y=df_chart["name"],
-        x=df_chart["alloc_pct"],
-        name="Actual %",
-        orientation='h',
-        marker_color=actual_colors,
-        text=[f"{v:.1f}%" for v in df_chart["alloc_pct"]],
-        textposition="outside",
-        textfont=dict(size=11, family="IBM Plex Mono", color="#7eb8d4"),
-    ))
-
-    fig.add_trace(go.Bar(
-        y=df_chart["name"],
-        x=df_chart["fixed_pct"],
-        name="Fixed %",
-        orientation='h',
-        marker_color="#444444",
-        text=[f"{v:.1f}%" if v > 0 else "" for v in df_chart["fixed_pct"]],
-        textposition="outside",
-        textfont=dict(size=11, family="IBM Plex Mono", color="#555555"),
-    ))
-
-    fig.update_layout(
-        paper_bgcolor="#ffffff",
-        plot_bgcolor="#fafafa",
-        font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=20, b=20, l=60, r=80),
-        height=320,
-        barmode="group",
-        xaxis=dict(gridcolor="#eeeeee", color="#888888",
-                   ticksuffix="%", showgrid=True,
-                   tickfont=dict(color="#888888")),
-        yaxis=dict(color="#888888", showgrid=False,
-                   tickfont=dict(color="#888888")),
-        legend=dict(font=dict(size=11, color="#555555"), bgcolor="rgba(0,0,0,0)",
-                    orientation="h", y=1.1),
-        bargap=0.3,
-        bargroupgap=0.1,
-    )
-    return fig
-
 # ─── Historical PnL ──────────────────────────────────────────────────────────
 @st.cache_data(ttl=3600)
 def fetch_historical_pnl(holdings_json: str, usdcad: float, _bust: str = ""):
-    import json
     holdings = json.loads(holdings_json)
 
     dates = None
@@ -3305,9 +3251,8 @@ def fetch_crypto_health(holdings_tickers: tuple, ath_data: str, vol_data: str) -
     holdings_tickers: tuple of portfolio tickers.
     ath_data / vol_data: JSON-serialised dicts (hashable for cache).
     """
-    import json as _json
-    ath = _json.loads(ath_data)
-    vol = _json.loads(vol_data)
+    ath = json.loads(ath_data)
+    vol = json.loads(vol_data)
     result = {}
     for holding_ticker in holdings_tickers:
         entry = HEALTH_MONITOR_MAP.get(holding_ticker.upper())
@@ -4128,15 +4073,14 @@ def main():
                     unsafe_allow_html=True)
 
         with st.spinner("Loading crypto market data..."):
-            import json as _json
             global_data  = fetch_crypto_global()
             ath_data     = fetch_all_ath()
             vol_data     = fetch_all_30d_vols()
             etf_flow_raw = fetch_etf_netflow()
             coin_data    = fetch_crypto_health(
                 monitor_tickers,
-                _json.dumps(ath_data, sort_keys=True),
-                _json.dumps(vol_data, sort_keys=True),
+                json.dumps(ath_data, sort_keys=True),
+                json.dumps(vol_data, sort_keys=True),
             )
             # Inject ETF netflow into coin_data
             for holding_ticker, d in coin_data.items():
