@@ -2166,7 +2166,7 @@ def sidebar_editor(portfolio, prices):
                 st.number_input("Add Amount (CAD)", min_value=0.0, format="%.2f",
                                 key=f"v_cad_{i}", on_change=_on_cad_change)
 
-                if st.button("💾 Add Cash", key=f"save_cash_{i}"):
+                if st.button("💵 Add Cash", key=f"save_cash_{i}"):
                     _add_amount = st.session_state[f"v_usd_{i}"]
                     fresh = load_portfolio()
                     for holding in fresh["holdings"]:
