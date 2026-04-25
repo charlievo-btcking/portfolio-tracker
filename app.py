@@ -2853,6 +2853,16 @@ def fetch_crypto_global() -> dict:
                 _btc_mcap = next((c["market_cap"] for c in _markets if c["id"] == "bitcoin"), 0) or 0
                 _eth_mcap = next((c["market_cap"] for c in _markets if c["id"] == "ethereum"), 0) or 0
                 result["total_2"] = _total_usd - _btc_mcap - _eth_mcap if _total_usd > 0 else None
+                # 24h change for total_2
+                _btc_chg = next((c.get("price_change_percentage_24h", 0) or 0
+                                 for c in _markets if c["id"] == "bitcoin"), 0)
+                _eth_chg = next((c.get("price_change_percentage_24h", 0) or 0
+                                 for c in _markets if c["id"] == "ethereum"), 0)
+                _btc_w = _btc_mcap / (_btc_mcap + _eth_mcap) if (_btc_mcap + _eth_mcap) > 0 else 0.5
+                _btc_eth_chg = _btc_chg * _btc_w + _eth_chg * (1 - _btc_w)
+                _total_chg = result.get("mcap_change") or 0
+                result["total_2_change"] = (_total_chg - _btc_eth_chg * (_btc_mcap + _eth_mcap) / _total_usd) \
+                                           if _total_usd > 0 else None
             except Exception:
                 _mcap_pct = g.get("market_cap_percentage", {})
                 _btc_pct  = (_mcap_pct.get("btc") or 0) / 100
@@ -4090,14 +4100,20 @@ def main():
                 sub_color=chg_color,
                 value_size="28px",
             ), unsafe_allow_html=True)
+        _t2_chg = global_data.get("total_2_change")
+        if _t2_chg is not None:
+            _t2_chg_color = "#00d4aa" if _t2_chg >= 0 else "#ff6b35"
+            _t2_chg_str   = f"{'+' if _t2_chg >= 0 else ''}{_t2_chg:.2f}% (24h)"
+        else:
+            _t2_chg_color, _t2_chg_str = "#888888", "—"
         with b4:
             st.markdown(_crypto_card(
                 color="#ab47bc",
                 title="Total Mcap Excl. BTC &amp; ETH",
                 value=_t2_str,
                 value_color="#ffffff",
-                sub="Altcoin market size",
-                sub_color="#888888",
+                sub=_t2_chg_str,
+                sub_color=_t2_chg_color,
                 value_size="28px",
             ), unsafe_allow_html=True)
 
