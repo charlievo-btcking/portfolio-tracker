@@ -2397,40 +2397,50 @@ def sidebar_editor(portfolio, prices):
                 st.markdown("---")
                 if st.button(f"🗑 Remove {h['ticker']} from portfolio",
                              key=f"del_asset_{i}",
-                             help="Permanently remove this asset from your portfolio"):
+                             help="Remove asset — proceeds & realized P&L pulled from Trade Journal"):
                     fresh = load_portfolio()
+                    _ticker = h["ticker"].upper()
+                    _sell_trades = [
+                        t for t in fresh.get("trades", [])
+                        if t["ticker"].upper() == _ticker
+                        and t["action"] == "SELL"
+                    ]
 
-                    # Calculate realized P&L
-                    _current_price  = prices.get(h["ticker"], 0)
-                    _remaining_value = _current_price * float(h["qty"])
-                    _acb_total      = float(h["qty"]) * float(h["acb_usd"])
-                    _realized_pnl   = _remaining_value - _acb_total
+                    # Sum total proceeds from all SELL trades
+                    _proceeds = sum(float(t.get("total_usd", 0)) for t in _sell_trades)
 
-                    # Add remaining value to CASH
+                    # Sum realized P&L from all SELL trades
+                    _ticker_realized = sum(
+                        float(t.get("realized_pnl") or 0)
+                        for t in _sell_trades
+                        if t.get("realized_pnl") is not None
+                    )
+
+                    # Add proceeds to CASH
                     for _hh in fresh["holdings"]:
                         if _hh["ticker"].upper() == "CASH":
-                            _hh["qty"] = float(_hh["qty"]) + _remaining_value
+                            _hh["qty"] = float(_hh["qty"]) + _proceeds
                             break
 
                     # Accumulate realized P&L in meta
                     fresh["realized_pnl_total"] = float(
                         fresh.get("realized_pnl_total", 0) or 0
-                    ) + _realized_pnl
+                    ) + _ticker_realized
 
-                    # Remove asset
+                    # Remove asset from holdings
                     fresh["holdings"] = [
                         x for x in fresh["holdings"]
-                        if x["ticker"].upper() != h["ticker"].upper()
+                        if x["ticker"].upper() != _ticker
                     ]
 
                     save_portfolio(fresh)
                     st.session_state["portfolio_cache"] = fresh
                     st.session_state["_gsheet_reload"] = True
-                    _pnl_sign = "+" if _realized_pnl >= 0 else ""
+                    _pnl_sign = "+" if _ticker_realized >= 0 else ""
                     st.success(
-                        f"✅ {h['ticker']} removed · "
-                        f"${_remaining_value:,.2f} → CASH · "
-                        f"Realized P&L: {_pnl_sign}${_realized_pnl:,.2f}"
+                        f"✅ {_ticker} removed · "
+                        f"${_proceeds:,.2f} proceeds → CASH · "
+                        f"Realized P&L: {_pnl_sign}${_ticker_realized:,.2f}"
                     )
                     st.rerun()
 
