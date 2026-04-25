@@ -2149,9 +2149,9 @@ def sidebar_editor(portfolio, prices):
 
                 # Seed session_state defaults from saved qty (USD amount)
                 if f"v_usd_{i}" not in st.session_state:
-                    st.session_state[f"v_usd_{i}"] = float(h["qty"])
+                    st.session_state[f"v_usd_{i}"] = 0.0
                 if f"v_cad_{i}" not in st.session_state:
-                    st.session_state[f"v_cad_{i}"] = float(h["qty"]) * usdcad_rate
+                    st.session_state[f"v_cad_{i}"] = 0.0
 
                 def _on_usd_change(idx=i, rate=usdcad_rate):
                     st.session_state[f"v_cad_{idx}"] = st.session_state[f"v_usd_{idx}"] * rate
