@@ -302,7 +302,6 @@ div:has(> iframe) {
 
 # ─── Constants ───────────────────────────────────────────────────────────────
 PORTFOLIO_FILE = "portfolio.json"
-CRYPTO_TICKERS = ["IBIT", "ETHA", "LINK", "SOL", "ENA", "WLD", "ONDO"]
 KNOWN_STOCKS = {"MSFT", "NVDA", "AAPL", "TSLA", "META", "AMZN",
                 "GOOGL", "GOOG", "AMD", "INTC", "CRM", "NFLX"}
 KNOWN_ETFS   = {"GLD", "IAU", "GDX", "GDXJ", "SPY", "QQQ", "VTI",
