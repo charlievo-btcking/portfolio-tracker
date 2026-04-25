@@ -2420,21 +2420,12 @@ def sidebar_editor(portfolio, prices):
                         and t["action"] == "SELL"
                     ]
 
-                    # Sum total proceeds from all SELL trades
-                    _proceeds = sum(float(t.get("total_usd", 0)) for t in _sell_trades)
-
-                    # Sum realized P&L from all SELL trades
+                    # Sum realized P&L from all SELL trades (proceeds already in CASH)
                     _ticker_realized = sum(
                         float(t.get("realized_pnl") or 0)
                         for t in _sell_trades
                         if t.get("realized_pnl") is not None
                     )
-
-                    # Add proceeds to CASH
-                    for _hh in fresh["holdings"]:
-                        if _hh["ticker"].upper() == "CASH":
-                            _hh["qty"] = float(_hh["qty"]) + _proceeds
-                            break
 
                     # Accumulate realized P&L in meta
                     fresh["realized_pnl_total"] = float(
@@ -2453,8 +2444,7 @@ def sidebar_editor(portfolio, prices):
                     _pnl_sign = "+" if _ticker_realized >= 0 else ""
                     st.success(
                         f"✅ {_ticker} removed · "
-                        f"${_proceeds:,.2f} proceeds → CASH · "
-                        f"Realized P&L: {_pnl_sign}${_ticker_realized:,.2f}"
+                        f"Realized P&L: {_pnl_sign}${_ticker_realized:,.2f} added to Total P&L"
                     )
                     st.rerun()
 
