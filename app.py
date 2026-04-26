@@ -751,8 +751,10 @@ def fetch_prices_7d(holdings_tuple) -> dict:
                 target_idx = max(0, len(close) - 8)
                 prices_7d[ticker] = float(close.iloc[target_idx])
                 break
-            except Exception:
+            except Exception as _e:
                 time.sleep(0.5)
+                if _attempt == 2:
+                    st.session_state[f"_7d_fail_{ticker}"] = str(_e)
                 continue
 
     return prices_7d
@@ -3661,6 +3663,11 @@ def main():
     chg_1d_usd = total_usd - total_usd_1d
     chg_1d_pct = (chg_1d_usd / total_usd_1d * 100) if total_usd_1d > 0 else 0.0
     pnl_7d_usd, pnl_7d_pct, pnl_7d_coverage = calc_7d_pnl(df, prices_7d)
+
+    # Temporary debug — show which asset failed 7d fetch
+    _failed = [k.replace("_7d_fail_", "") for k in st.session_state if k.startswith("_7d_fail_")]
+    if _failed:
+        st.sidebar.caption(f"⚠️ 7d fetch failed: {', '.join(_failed)}")
 
     def _card(bg, border, accent, body_html):
         # Collapse whitespace so markdown parser never sees 4-space-indented "code blocks"
