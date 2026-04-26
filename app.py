@@ -837,7 +837,6 @@ def calc_7d_pnl(df, prices_7d) -> tuple[float, float, str]:
         total_non_cash += 1
         p7 = prices_7d.get(row["ticker"])
         if p7 is None:
-            st.session_state[f"_7d_missing_{row['ticker']}"] = True
             continue
         qty = row["qty"]
         total_now += qty * row["price_usd"]
@@ -923,25 +922,6 @@ def build_holdings_df(holdings, prices, usdcad):
     df = df.sort_values("_sort").drop(columns=["_sort"]).reset_index(drop=True)
 
     return df, total_usd
-
-# ─── Rebalancing calculator ───────────────────────────────────────────────────
-def calc_rebalance(df, total_usd):
-    actions = []
-    for _, row in df.iterrows():
-        if row["type"] == "cash":
-            continue
-        target_val = total_usd * row["target_pct"] / 100
-        diff_usd   = target_val - row["value_usd"]
-        diff_units = diff_usd / row["price_usd"] if row["price_usd"] > 0 else 0
-        actions.append({
-            "Asset":        row["name"],
-            "Current %":    f"{row['alloc_pct']:.1f}%",
-            "Target %":     f"{row['target_pct']:.1f}%",
-            "Action":       "BUY" if diff_usd > 0 else "SELL",
-            "Amount (USD)": abs(diff_usd),
-            "Units":        abs(diff_units),
-        })
-    return pd.DataFrame(actions)
 
 # ─── Charts ───────────────────────────────────────────────────────────────────
 CHART_COLORS = [
@@ -3685,12 +3665,6 @@ def main():
     chg_1d_usd = total_usd - total_usd_1d
     chg_1d_pct = (chg_1d_usd / total_usd_1d * 100) if total_usd_1d > 0 else 0.0
     pnl_7d_usd, pnl_7d_pct, pnl_7d_coverage = calc_7d_pnl(df, prices_7d)
-
-    # Temporary debug — show which asset failed 7d fetch
-    _failed  = [k.replace("_7d_fail_", "")    for k in st.session_state if k.startswith("_7d_fail_")]
-    _missing = [k.replace("_7d_missing_", "") for k in st.session_state if k.startswith("_7d_missing_")]
-    if _failed or _missing:
-        st.sidebar.caption(f"⚠️ 7d failed: {', '.join(_failed)} | missing: {', '.join(_missing)}")
 
     def _card(bg, border, accent, body_html):
         # Collapse whitespace so markdown parser never sees 4-space-indented "code blocks"
