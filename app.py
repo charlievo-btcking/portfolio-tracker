@@ -699,7 +699,7 @@ def fetch_prices(tickers: tuple) -> dict:
     return prices
 
 # ─── 7-day P&L ───────────────────────────────────────────────────────────────
-@st.cache_data(ttl=3600)
+@st.cache_data(ttl=300)
 def fetch_prices_7d(holdings_tuple) -> dict:
     """Fetch price from ~7 trading days ago for each non-cash holding.
     Uses yfinance historical OHLCV — works for stocks, ETFs, and crypto.
