@@ -677,18 +677,25 @@ def fetch_prices(tickers: tuple) -> dict:
             except Exception:
                 pass
 
-    # --- Crypto via CoinGecko (batch) ---
+    # --- Crypto via CoinGecko (batch with retry) ---
     cg_ids = {k: v for k, v in COINGECKO_MAP.items() if k in tickers}
     if cg_ids:
-        try:
-            ids_str = ",".join(cg_ids.values())
-            url = f"https://api.coingecko.com/api/v3/simple/price?ids={ids_str}&vs_currencies=usd"
-            data = requests.get(url, timeout=8).json()
-            for ticker, cg_id in cg_ids.items():
-                if cg_id in data:
-                    prices[ticker] = float(data[cg_id]["usd"])
-        except Exception:
-            pass  # silently fallback to cached price
+        ids_str = ",".join(cg_ids.values())
+        url = f"https://api.coingecko.com/api/v3/simple/price?ids={ids_str}&vs_currencies=usd"
+        for _attempt in range(4):
+            try:
+                resp = requests.get(url, timeout=10)
+                if resp.status_code == 429:
+                    time.sleep(2 ** _attempt)  # exponential backoff: 1s, 2s, 4s, 8s
+                    continue
+                data = resp.json()
+                for ticker, cg_id in cg_ids.items():
+                    if cg_id in data:
+                        prices[ticker] = float(data[cg_id]["usd"])
+                break
+            except Exception:
+                time.sleep(1)
+                continue
 
     # --- USD/CAD rate ---
     try:
