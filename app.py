@@ -682,15 +682,23 @@ def fetch_prices(tickers: tuple) -> dict:
     if cg_ids:
         ids_str = ",".join(cg_ids.values())
         url = f"https://api.coingecko.com/api/v3/simple/price?ids={ids_str}&vs_currencies=usd"
-        for _attempt in range(4):
+        for _attempt in range(5):
             try:
-                resp = requests.get(url, timeout=10)
+                resp = requests.get(
+                    url, timeout=15,
+                    headers={"accept": "application/json",
+                             "User-Agent": "Mozilla/5.0"}
+                )
                 if resp.status_code == 429:
-                    time.sleep(2 ** _attempt)  # exponential backoff: 1s, 2s, 4s, 8s
+                    wait = 2 ** _attempt  # 1, 2, 4, 8, 16s
+                    time.sleep(wait)
+                    continue
+                if resp.status_code != 200:
+                    time.sleep(1)
                     continue
                 data = resp.json()
                 for ticker, cg_id in cg_ids.items():
-                    if cg_id in data:
+                    if cg_id in data and "usd" in data[cg_id]:
                         prices[ticker] = float(data[cg_id]["usd"])
                 break
             except Exception:
@@ -708,25 +716,14 @@ def fetch_prices(tickers: tuple) -> dict:
 # ─── 7-day P&L ───────────────────────────────────────────────────────────────
 @st.cache_data(ttl=300)
 def fetch_prices_7d(holdings_tuple) -> dict:
-    """Fetch price from ~7 trading days ago for each non-cash holding.
-    Uses yfinance historical OHLCV — works for stocks, ETFs, and crypto.
-    holdings_tuple: tuple of (ticker, type) pairs
-    """
-    TICKER_MAP = {
-        "SOL":   "SOL-USD",
-        "LINK":  "LINK-USD",
-        "ENA":   "ENA-USD",
-        "WLD":   "WLD-USD",
-        "ONDO":  "ONDO-USD",
-        "ROSE":  "ROSE-USD",
-        "PENGU": "PENGU-USD",
-        "BTC":   "BTC-USD",
-        "ETH":   "ETH-USD",
-        "IBIT":  "IBIT",
-        "ETHA":  "ETHA",
-        "GLD":   "GLD",
-        "MSFT":  "MSFT",
-        "NVDA":  "NVDA",
+    """Fetch price from ~7 trading days ago. yfinance for stocks/ETFs, CoinGecko for crypto."""
+    YF_MAP = {
+        "SOL":   "SOL-USD",  "LINK":  "LINK-USD",
+        "ENA":   "ENA-USD",  "WLD":   "WLD-USD",
+        "ONDO":  "ONDO-USD", "ROSE":  "ROSE-USD",
+        "PENGU": "PENGU-USD","IBIT":  "IBIT",
+        "ETHA":  "ETHA",     "GLD":   "GLD",
+        "MSFT":  "MSFT",     "NVDA":  "NVDA",
     }
     prices_7d = {}
 
@@ -734,12 +731,13 @@ def fetch_prices_7d(holdings_tuple) -> dict:
         if htype == "cash":
             continue
 
-        yf_ticker = TICKER_MAP.get(ticker, ticker)
+        yf_ticker = YF_MAP.get(ticker, ticker)
 
-        for _attempt in range(3):
+        # Try yfinance first
+        for _attempt in range(2):
             try:
                 data = yf.download(
-                    yf_ticker, period="12d", interval="1d",
+                    yf_ticker, period="14d", interval="1d",
                     progress=False, auto_adjust=True
                 )
                 if data.empty:
@@ -751,11 +749,34 @@ def fetch_prices_7d(holdings_tuple) -> dict:
                 target_idx = max(0, len(close) - 8)
                 prices_7d[ticker] = float(close.iloc[target_idx])
                 break
-            except Exception as _e:
+            except Exception:
                 time.sleep(0.5)
-                if _attempt == 2:
-                    st.session_state[f"_7d_fail_{ticker}"] = str(_e)
                 continue
+
+        # Fallback: CoinGecko market_chart for crypto if yfinance failed
+        if ticker not in prices_7d and htype == "crypto":
+            cg_id = COINGECKO_MAP.get(ticker)
+            if cg_id:
+                for _attempt in range(3):
+                    try:
+                        resp = requests.get(
+                            f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart"
+                            f"?vs_currency=usd&days=10&interval=daily",
+                            timeout=10,
+                        )
+                        if resp.status_code == 429:
+                            time.sleep(2 ** _attempt)
+                            continue
+                        chart = resp.json()
+                        prices_list = chart.get("prices", [])
+                        if len(prices_list) >= 8:
+                            prices_7d[ticker] = float(prices_list[-8][1])
+                        elif len(prices_list) >= 2:
+                            prices_7d[ticker] = float(prices_list[0][1])
+                        break
+                    except Exception:
+                        time.sleep(1)
+                        continue
 
     return prices_7d
 
