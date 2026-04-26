@@ -729,29 +729,24 @@ def fetch_prices_7d(holdings_tuple) -> dict:
 
         yf_ticker = TICKER_MAP.get(ticker, ticker)
 
-        try:
-            # Fetch 12 days to ensure we get at least 7 trading days
-            # (accounts for weekends + holidays for stocks)
-            data = yf.download(
-                yf_ticker, period="12d", interval="1d",
-                progress=False, auto_adjust=True
-            )
-            if data.empty:
+        for _attempt in range(3):
+            try:
+                data = yf.download(
+                    yf_ticker, period="12d", interval="1d",
+                    progress=False, auto_adjust=True
+                )
+                if data.empty:
+                    time.sleep(0.5)
+                    continue
+                close = data["Close"].squeeze().dropna()
+                if len(close) < 2:
+                    continue
+                target_idx = max(0, len(close) - 8)
+                prices_7d[ticker] = float(close.iloc[target_idx])
+                break
+            except Exception:
+                time.sleep(0.5)
                 continue
-
-            close = data["Close"].squeeze().dropna()
-
-            if len(close) < 2:
-                continue
-
-            # Use price closest to 7 trading days ago
-            # iloc[0] is ~12 days ago, we want ~7 days ago
-            # With 12d window, 7d ago is roughly index -7 from end
-            target_idx = max(0, len(close) - 8)  # 7 trading days back
-            prices_7d[ticker] = float(close.iloc[target_idx])
-
-        except Exception:
-            continue
 
     return prices_7d
 
@@ -780,19 +775,23 @@ def fetch_prices_1d(holdings_tuple) -> dict:
         if htype == "cash":
             continue
         yf_ticker = TICKER_MAP.get(ticker, ticker)
-        try:
-            data = yf.download(
-                yf_ticker, period="5d", interval="1d",
-                progress=False, auto_adjust=True
-            )
-            if data.empty:
+        for _attempt in range(3):
+            try:
+                data = yf.download(
+                    yf_ticker, period="5d", interval="1d",
+                    progress=False, auto_adjust=True
+                )
+                if data.empty:
+                    time.sleep(0.5)
+                    continue
+                close = data["Close"].squeeze().dropna()
+                if len(close) < 2:
+                    continue
+                prices_1d[ticker] = float(close.iloc[-2])
+                break
+            except Exception:
+                time.sleep(0.5)
                 continue
-            close = data["Close"].squeeze().dropna()
-            if len(close) < 2:
-                continue
-            prices_1d[ticker] = float(close.iloc[-2])  # yesterday's close
-        except Exception:
-            continue
     return prices_1d
 
 
