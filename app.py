@@ -816,6 +816,7 @@ def calc_7d_pnl(df, prices_7d) -> tuple[float, float, str]:
         total_non_cash += 1
         p7 = prices_7d.get(row["ticker"])
         if p7 is None:
+            st.session_state[f"_7d_missing_{row['ticker']}"] = True
             continue
         qty = row["qty"]
         total_now += qty * row["price_usd"]
@@ -3665,9 +3666,10 @@ def main():
     pnl_7d_usd, pnl_7d_pct, pnl_7d_coverage = calc_7d_pnl(df, prices_7d)
 
     # Temporary debug — show which asset failed 7d fetch
-    _failed = [k.replace("_7d_fail_", "") for k in st.session_state if k.startswith("_7d_fail_")]
-    if _failed:
-        st.sidebar.caption(f"⚠️ 7d fetch failed: {', '.join(_failed)}")
+    _failed  = [k.replace("_7d_fail_", "")    for k in st.session_state if k.startswith("_7d_fail_")]
+    _missing = [k.replace("_7d_missing_", "") for k in st.session_state if k.startswith("_7d_missing_")]
+    if _failed or _missing:
+        st.sidebar.caption(f"⚠️ 7d failed: {', '.join(_failed)} | missing: {', '.join(_missing)}")
 
     def _card(bg, border, accent, body_html):
         # Collapse whitespace so markdown parser never sees 4-space-indented "code blocks"
