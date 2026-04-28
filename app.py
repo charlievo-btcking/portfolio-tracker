@@ -642,7 +642,7 @@ def save_portfolio(data: dict):
     st.session_state["_gsheet_reload"] = False
 
 # ─── Price fetching ───────────────────────────────────────────────────────────
-@st.cache_data(ttl=60)
+@st.cache_data(ttl=300)
 def fetch_prices(tickers: tuple) -> dict:
     """Fetch stock/ETF prices via yfinance (one-by-one), crypto via CoinGecko."""
     prices = {}
@@ -677,55 +677,61 @@ def fetch_prices(tickers: tuple) -> dict:
             except Exception:
                 pass
 
-    # --- Crypto: yfinance PRIMARY, CoinGecko FALLBACK ---
-    YF_CRYPTO_MAP = {
-        "SOL":   "SOL-USD",  "LINK":  "LINK-USD",
-        "ENA":   "ENA-USD",  "WLD":   "WLD-USD",
-        "ONDO":  "ONDO-USD", "ROSE":  "ROSE-USD",
-        "PENGU": "PENGU-USD","IBIT":  "IBIT",
-        "ETHA":  "ETHA",
-    }
+    # --- Crypto via CoinGecko (primary) with rate limit handling ---
     cg_ids = {k: v for k, v in COINGECKO_MAP.items() if k in tickers}
-    crypto_tickers = [t for t in tickers if t in cg_ids or t in YF_CRYPTO_MAP]
-
-    # Step 1: yfinance for all crypto (no rate limit)
-    for ticker in crypto_tickers:
-        yf_t = YF_CRYPTO_MAP.get(ticker)
-        if not yf_t:
-            continue
-        try:
-            raw = yf.download(yf_t, period="2d", interval="1d",
-                              progress=False, auto_adjust=True)
-            if not raw.empty:
-                last = float(raw["Close"].squeeze().dropna().iloc[-1])
-                if last > 0:
-                    prices[ticker] = last
-        except Exception:
-            pass
-
-    # Step 2: CoinGecko fallback for any still missing
-    missing = [t for t in crypto_tickers if t not in prices and t in cg_ids]
-    if missing:
-        ids_str = ",".join(cg_ids[t] for t in missing)
-        url = f"https://api.coingecko.com/api/v3/simple/price?ids={ids_str}&vs_currencies=usd"
-        for _attempt in range(3):
+    if cg_ids:
+        ids_str = ",".join(cg_ids.values())
+        url = (f"https://api.coingecko.com/api/v3/simple/price"
+               f"?ids={ids_str}&vs_currencies=usd&x_cg_demo_api_key=")
+        for _attempt in range(5):
             try:
-                resp = requests.get(url, timeout=10,
-                                    headers={"accept": "application/json"})
+                resp = requests.get(
+                    url, timeout=20,
+                    headers={
+                        "accept": "application/json",
+                        "User-Agent": "Mozilla/5.0 (compatible; portfolio-tracker/1.0)"
+                    }
+                )
                 if resp.status_code == 429:
-                    time.sleep(2 ** _attempt)
+                    time.sleep(3 ** _attempt)   # 3, 9, 27, 81s
                     continue
                 if resp.status_code != 200:
-                    break
+                    time.sleep(2)
+                    continue
                 data = resp.json()
-                for ticker in missing:
-                    cg_id = cg_ids.get(ticker)
-                    if cg_id and cg_id in data:
+                for ticker, cg_id in cg_ids.items():
+                    if cg_id in data and "usd" in data[cg_id]:
                         prices[ticker] = float(data[cg_id]["usd"])
-                break
+                if any(t in prices for t in cg_ids):
+                    break   # got at least some prices
             except Exception:
-                time.sleep(1)
+                time.sleep(2)
                 continue
+
+        # Individual fallback for any still missing
+        missing = [t for t in cg_ids if t not in prices]
+        for ticker in missing:
+            cg_id = cg_ids[ticker]
+            for _attempt in range(3):
+                try:
+                    resp = requests.get(
+                        f"https://api.coingecko.com/api/v3/simple/price"
+                        f"?ids={cg_id}&vs_currencies=usd",
+                        timeout=10,
+                        headers={"accept": "application/json"}
+                    )
+                    if resp.status_code == 429:
+                        time.sleep(3 ** _attempt)
+                        continue
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        if cg_id in data:
+                            prices[ticker] = float(data[cg_id]["usd"])
+                    break
+                except Exception:
+                    time.sleep(1)
+                    continue
+            time.sleep(0.5)  # small delay between individual calls
 
     # --- USD/CAD rate ---
     try:
