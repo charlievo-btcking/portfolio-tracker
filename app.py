@@ -677,28 +677,50 @@ def fetch_prices(tickers: tuple) -> dict:
             except Exception:
                 pass
 
-    # --- Crypto via CoinGecko (batch with retry) ---
+    # --- Crypto: yfinance PRIMARY, CoinGecko FALLBACK ---
+    YF_CRYPTO_MAP = {
+        "SOL":   "SOL-USD",  "LINK":  "LINK-USD",
+        "ENA":   "ENA-USD",  "WLD":   "WLD-USD",
+        "ONDO":  "ONDO-USD", "ROSE":  "ROSE-USD",
+        "PENGU": "PENGU-USD","IBIT":  "IBIT",
+        "ETHA":  "ETHA",
+    }
     cg_ids = {k: v for k, v in COINGECKO_MAP.items() if k in tickers}
-    if cg_ids:
-        ids_str = ",".join(cg_ids.values())
+    crypto_tickers = [t for t in tickers if t in cg_ids or t in YF_CRYPTO_MAP]
+
+    # Step 1: yfinance for all crypto (no rate limit)
+    for ticker in crypto_tickers:
+        yf_t = YF_CRYPTO_MAP.get(ticker)
+        if not yf_t:
+            continue
+        try:
+            raw = yf.download(yf_t, period="2d", interval="1d",
+                              progress=False, auto_adjust=True)
+            if not raw.empty:
+                last = float(raw["Close"].squeeze().dropna().iloc[-1])
+                if last > 0:
+                    prices[ticker] = last
+        except Exception:
+            pass
+
+    # Step 2: CoinGecko fallback for any still missing
+    missing = [t for t in crypto_tickers if t not in prices and t in cg_ids]
+    if missing:
+        ids_str = ",".join(cg_ids[t] for t in missing)
         url = f"https://api.coingecko.com/api/v3/simple/price?ids={ids_str}&vs_currencies=usd"
-        for _attempt in range(5):
+        for _attempt in range(3):
             try:
-                resp = requests.get(
-                    url, timeout=15,
-                    headers={"accept": "application/json",
-                             "User-Agent": "Mozilla/5.0"}
-                )
+                resp = requests.get(url, timeout=10,
+                                    headers={"accept": "application/json"})
                 if resp.status_code == 429:
-                    wait = 2 ** _attempt  # 1, 2, 4, 8, 16s
-                    time.sleep(wait)
+                    time.sleep(2 ** _attempt)
                     continue
                 if resp.status_code != 200:
-                    time.sleep(1)
-                    continue
+                    break
                 data = resp.json()
-                for ticker, cg_id in cg_ids.items():
-                    if cg_id in data and "usd" in data[cg_id]:
+                for ticker in missing:
+                    cg_id = cg_ids.get(ticker)
+                    if cg_id and cg_id in data:
                         prices[ticker] = float(data[cg_id]["usd"])
                 break
             except Exception:
