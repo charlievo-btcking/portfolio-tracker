@@ -2062,12 +2062,14 @@ def generate_holdings_table(display_df, df):
                 else if (currentSortDir === 'asc') { header.textContent += ' ▲'; }
                 if (currentSortDir !== 'none') {
                     const rows = Array.from(tbody.querySelectorAll('tr'));
-                    rows.sort((a, b) => {
+                    const cashRows = rows.filter(r => r.cells[0].textContent.trim().includes('CASH'));
+                    const nonCashRows = rows.filter(r => !r.cells[0].textContent.trim().includes('CASH'));
+                    nonCashRows.sort((a, b) => {
                         const aVal = parseValue(a.cells[colIndex].textContent.trim(), colIndex);
                         const bVal = parseValue(b.cells[colIndex].textContent.trim(), colIndex);
                         return currentSortDir === 'desc' ? bVal - aVal : aVal - bVal;
                     });
-                    rows.forEach(row => tbody.appendChild(row));
+                    [...nonCashRows, ...cashRows].forEach(row => tbody.appendChild(row));
                 } else {
                     const rows = Array.from(tbody.querySelectorAll('tr'));
                     rows.sort((a, b) => parseInt(a.dataset.originalIndex || 0) - parseInt(b.dataset.originalIndex || 0));
