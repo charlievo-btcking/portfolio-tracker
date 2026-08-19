@@ -4003,6 +4003,7 @@ def main():
             '<col style="width:100px">'   # Qty
             '<col style="width:130px">'   # Price (USD)
             '<col style="width:130px">'   # Total (USD)
+            '<col style="width:150px">'   # P&L (USD)
             '<col style="width:120px">'   # Strategy
             '<col style="width:110px">'   # Funding
             '</colgroup>'
@@ -4022,12 +4023,40 @@ def main():
             f'<th style="{TH} text-align:right;">Qty</th>'
             f'<th style="{TH} text-align:right;">Price (USD)</th>'
             f'<th style="{TH} text-align:right;">Total (USD)</th>'
+            f'<th style="{TH} text-align:right;">P&amp;L (USD)</th>'
             f'<th style="{TH} text-align:left;">Strategy</th>'
             f'<th style="{TH} text-align:left;">Funding</th>'
             '</tr></thead></table></div>'
         )
 
-        def _row_html(t, idx):
+        def _trade_pnl(t, prices):
+            """Return (pnl_usd, pnl_pct) for a trade row, or (None, None) when
+            it can't be honestly computed (no fabricated numbers).
+            BUY  -> unrealized P&L of this lot at the current market price.
+            SELL -> realized P&L already stored on the record."""
+            price_usd = t.get("price_usd") or 0
+            qty       = t.get("qty") or 0
+
+            if t["action"] == "SELL":
+                realized = t.get("realized_pnl")
+                if realized is None:
+                    return None, None
+                cost_basis = price_usd * qty - realized
+                if cost_basis == 0:
+                    return realized, None  # guard against division by zero
+                return realized, realized / cost_basis * 100
+
+            # BUY
+            if not price_usd:
+                return None, None
+            current_price = prices.get(str(t.get("ticker", "")).upper())
+            if current_price is None or current_price <= 0:
+                return None, None
+            pnl_usd = (current_price - price_usd) * qty
+            pnl_pct = (current_price / price_usd - 1) * 100
+            return pnl_usd, pnl_pct
+
+        def _row_html(t, idx, prices):
             row_bg = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
             TD = (f"padding:8px 10px; border:1px solid #e0e0e0; font-size:12px; "
                   f"font-family:'IBM Plex Mono',monospace; background:{row_bg}; color:#1a1a1a;")
@@ -4047,6 +4076,19 @@ def main():
                 else '<span style="color:#ab47bc;">🌐 external</span>'
             )
 
+            pnl_usd, pnl_pct = _trade_pnl(t, prices)
+            if pnl_usd is None:
+                pnl_html = f'<td style="{TD} text-align:right; color:#999;">—</td>'
+            else:
+                # Same green/red as the Holdings table's P&L column
+                pnl_color = "#00d4aa" if pnl_usd >= 0 else "#ff6b35"
+                pnl_sign  = "+" if pnl_usd >= 0 else "-"
+                pnl_text  = f"{pnl_sign}${abs(pnl_usd):,.2f}"
+                if pnl_pct is not None:
+                    pct_sign = "+" if pnl_pct >= 0 else "-"
+                    pnl_text += f" ({pct_sign}{abs(pnl_pct):.1f}%)"
+                pnl_html = f'<td style="{TD} text-align:right; color:{pnl_color}; font-weight:600;">{pnl_text}</td>'
+
             return (
                 '<div style="overflow-x:auto; margin:0; margin-top:-1px; margin-bottom:0; padding:0;">'
                 '<table style="width:100%; border-collapse:collapse; font-family:\'IBM Plex Mono\',monospace; font-size:12px; table-layout:fixed; margin:0; padding:0;">'
@@ -4058,6 +4100,7 @@ def main():
                 f'<td style="{TD} text-align:right;">{t["qty"]:.4f}</td>'
                 f'<td style="{TD} text-align:right;">${t["price_usd"]:,.4f}</td>'
                 f'<td style="{TD} text-align:right;">${t["total_usd"]:,.2f}</td>'
+                + pnl_html +
                 f'<td style="{TD} text-align:left;">{strat_html}</td>'
                 f'<td style="{TD} text-align:left;">{funding_html}</td>'
                 f'</tr></tbody></table></div>'
@@ -4072,7 +4115,7 @@ def main():
         for idx, t in enumerate(filtered):
             c_row, c_del = st.columns([18, 1])
             with c_row:
-                st.markdown(_row_html(t, idx), unsafe_allow_html=True)
+                st.markdown(_row_html(t, idx, prices), unsafe_allow_html=True)
             with c_del:
                 if st.button("🗑", key=f"del_{t['id'][:8]}", help="Delete this trade"):
                     fresh = load_portfolio()
@@ -4082,6 +4125,25 @@ def main():
                     # Update session cache immediately so UI reflects change without GSheet re-read
                     st.session_state["portfolio_cache"] = fresh
                     st.rerun()
+
+        # ── Filtered total realized P&L (SELL rows only, skips missing realized_pnl) ──
+        _filtered_sell_pnls = [
+            t["realized_pnl"] for t in filtered
+            if t["action"] == "SELL" and t.get("realized_pnl") is not None
+        ]
+        if _filtered_sell_pnls:
+            _total_realized = sum(_filtered_sell_pnls)
+            _tr_color = "#00d4aa" if _total_realized >= 0 else "#ff6b35"
+            _tr_sign  = "+" if _total_realized >= 0 else "-"
+            st.markdown(
+                '<div style="text-align:right; padding:10px 12px; margin-top:-1px; '
+                'font-family:\'IBM Plex Mono\',monospace; font-size:12px; color:#888; '
+                'border:1px solid #e0e0e0; border-top:none;">'
+                f'Total realized P&amp;L (SELL, filtered): '
+                f'<span style="color:{_tr_color}; font-weight:700;">{_tr_sign}${abs(_total_realized):,.2f}</span>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
 
         # ── Insights ──
         sell_trades_full = [t for t in trades if t["action"] == "SELL" and t["realized_pnl"] is not None]
