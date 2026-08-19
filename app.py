@@ -2134,13 +2134,7 @@ def sidebar_editor(portfolio, prices):
         "cash":   "🟢",
     }
 
-    _custom_order = ["NVDA", "MSFT", "IBIT", "ETHA", "GLD", "SOL", "LINK",
-                     "ONDO", "WLD", "ENA", "ROSE", "PENGU", "CASH"]
-    _sorted_holdings = sorted(
-        portfolio["holdings"],
-        key=lambda h: _custom_order.index(h["ticker"].upper())
-                      if h["ticker"].upper() in _custom_order else 99
-    )
+    _sorted_holdings = sort_holdings(portfolio["holdings"])
     updated_holdings = []
     for i, h in enumerate(_sorted_holdings):
         _dot = SIDEBAR_DOT.get(h.get("type", "crypto"), "⚪")
