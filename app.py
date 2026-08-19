@@ -2136,33 +2136,34 @@ def sidebar_editor(portfolio, prices):
 
     _sorted_holdings = sort_holdings(portfolio["holdings"])
     updated_holdings = []
-    for i, h in enumerate(_sorted_holdings):
+    for h in _sorted_holdings:
+        tkr = h["ticker"].upper()
         _dot = SIDEBAR_DOT.get(h.get("type", "crypto"), "⚪")
         with st.sidebar.expander(f"{_dot}  {h['ticker']}", expanded=False):
             if h.get("type") == "cash":
                 usdcad_rate = prices.get("USDCAD", portfolio.get("usd_cad_rate", 1.38))
 
                 # Seed session_state defaults from saved qty (USD amount)
-                if f"v_usd_{i}" not in st.session_state:
-                    st.session_state[f"v_usd_{i}"] = 0.0
-                if f"v_cad_{i}" not in st.session_state:
-                    st.session_state[f"v_cad_{i}"] = 0.0
+                if f"v_usd_{tkr}" not in st.session_state:
+                    st.session_state[f"v_usd_{tkr}"] = 0.0
+                if f"v_cad_{tkr}" not in st.session_state:
+                    st.session_state[f"v_cad_{tkr}"] = 0.0
 
-                def _on_usd_change(idx=i, rate=usdcad_rate):
-                    st.session_state[f"v_cad_{idx}"] = st.session_state[f"v_usd_{idx}"] * rate
+                def _on_usd_change(tkr=tkr, rate=usdcad_rate):
+                    st.session_state[f"v_cad_{tkr}"] = st.session_state[f"v_usd_{tkr}"] * rate
 
-                def _on_cad_change(idx=i, rate=usdcad_rate):
-                    st.session_state[f"v_usd_{idx}"] = st.session_state[f"v_cad_{idx}"] / rate
+                def _on_cad_change(tkr=tkr, rate=usdcad_rate):
+                    st.session_state[f"v_usd_{tkr}"] = st.session_state[f"v_cad_{tkr}"] / rate
 
                 _current_cash = float(h["qty"])
                 st.caption(f"Current cash: ${_current_cash:,.2f}")
                 st.number_input("Add Amount (USD)", min_value=0.0, format="%.2f",
-                                key=f"v_usd_{i}", on_change=_on_usd_change)
+                                key=f"v_usd_{tkr}", on_change=_on_usd_change)
                 st.number_input("Add Amount (CAD)", min_value=0.0, format="%.2f",
-                                key=f"v_cad_{i}", on_change=_on_cad_change)
+                                key=f"v_cad_{tkr}", on_change=_on_cad_change)
 
-                if st.button("💵 Add Cash", key=f"save_cash_{i}"):
-                    _add_amount = st.session_state[f"v_usd_{i}"]
+                if st.button("💵 Add Cash", key=f"save_cash_{tkr}"):
+                    _add_amount = st.session_state[f"v_usd_{tkr}"]
                     fresh = load_portfolio()
                     for holding in fresh["holdings"]:
                         if holding["type"] == "cash":
@@ -2184,31 +2185,31 @@ def sidebar_editor(portfolio, prices):
                     })
                     save_portfolio(fresh)
                     st.session_state["portfolio_cache"] = fresh
-                    st.session_state[f"v_usd_{i}"] = 0.0
-                    st.session_state[f"v_cad_{i}"] = 0.0
+                    st.session_state[f"v_usd_{tkr}"] = 0.0
+                    st.session_state[f"v_cad_{tkr}"] = 0.0
                     st.success(f"✅ +${_add_amount:,.2f} added to Cash · Total: ${_current_cash + _add_amount:,.2f}")
                     st.rerun()
 
                 st.markdown("---")
                 # ── Withdraw Cash ──
-                if f"wd_usd_{i}" not in st.session_state:
-                    st.session_state[f"wd_usd_{i}"] = 0.0
-                if f"wd_cad_{i}" not in st.session_state:
-                    st.session_state[f"wd_cad_{i}"] = 0.0
+                if f"wd_usd_{tkr}" not in st.session_state:
+                    st.session_state[f"wd_usd_{tkr}"] = 0.0
+                if f"wd_cad_{tkr}" not in st.session_state:
+                    st.session_state[f"wd_cad_{tkr}"] = 0.0
 
-                def _on_wd_usd_change(idx=i, rate=usdcad_rate):
-                    st.session_state[f"wd_cad_{idx}"] = st.session_state[f"wd_usd_{idx}"] * rate
+                def _on_wd_usd_change(tkr=tkr, rate=usdcad_rate):
+                    st.session_state[f"wd_cad_{tkr}"] = st.session_state[f"wd_usd_{tkr}"] * rate
 
-                def _on_wd_cad_change(idx=i, rate=usdcad_rate):
-                    st.session_state[f"wd_usd_{idx}"] = st.session_state[f"wd_cad_{idx}"] / rate
+                def _on_wd_cad_change(tkr=tkr, rate=usdcad_rate):
+                    st.session_state[f"wd_usd_{tkr}"] = st.session_state[f"wd_cad_{tkr}"] / rate
 
                 st.number_input("Withdraw Amount (USD)", min_value=0.0, format="%.2f",
-                                key=f"wd_usd_{i}", on_change=_on_wd_usd_change)
+                                key=f"wd_usd_{tkr}", on_change=_on_wd_usd_change)
                 st.number_input("Withdraw Amount (CAD)", min_value=0.0, format="%.2f",
-                                key=f"wd_cad_{i}", on_change=_on_wd_cad_change)
+                                key=f"wd_cad_{tkr}", on_change=_on_wd_cad_change)
 
-                if st.button("💸 Withdraw Cash", key=f"withdraw_cash_{i}"):
-                    _wd_amount = st.session_state[f"wd_usd_{i}"]
+                if st.button("💸 Withdraw Cash", key=f"withdraw_cash_{tkr}"):
+                    _wd_amount = st.session_state[f"wd_usd_{tkr}"]
                     if _wd_amount <= 0:
                         st.error("Enter a withdrawal amount greater than 0.")
                     elif _wd_amount > _current_cash:
@@ -2235,8 +2236,8 @@ def sidebar_editor(portfolio, prices):
                         })
                         save_portfolio(fresh)
                         st.session_state["portfolio_cache"] = fresh
-                        st.session_state[f"wd_usd_{i}"] = 0.0
-                        st.session_state[f"wd_cad_{i}"] = 0.0
+                        st.session_state[f"wd_usd_{tkr}"] = 0.0
+                        st.session_state[f"wd_cad_{tkr}"] = 0.0
                         st.success(f"✅ -${_wd_amount:,.2f} withdrawn · Remaining: ${_current_cash - _wd_amount:,.2f}")
                         st.rerun()
 
@@ -2249,14 +2250,15 @@ def sidebar_editor(portfolio, prices):
                     "fixed_pct": h.get("fixed_pct", 0),
                 })
             else:
-                asset  = st.text_input("Asset",  value=h["ticker"], key=f"as{i}")
+                st.text_input("Asset", value=h["ticker"], key=f"as_{tkr}", disabled=True)
+                asset = h["ticker"]
                 _type_opts = ["stock", "etf", "crypto"]
                 _cur_type  = h.get("type", "crypto")
                 if _cur_type not in _type_opts:
                     _cur_type = "crypto"
                 selected_type = st.selectbox("Type", _type_opts,
                                              index=_type_opts.index(_cur_type),
-                                             key=f"type_{i}")
+                                             key=f"type_{tkr}")
                 price = prices.get(h["ticker"], 0)
 
                 # ── Input 1: Quantity ──
@@ -2264,7 +2266,7 @@ def sidebar_editor(portfolio, prices):
                     "Quantity",
                     value=float(h["qty"]),
                     min_value=0.0,
-                    key=f"qty{i}",
+                    key=f"qty_{tkr}",
                     format="%.4f",
                 )
 
@@ -2275,7 +2277,7 @@ def sidebar_editor(portfolio, prices):
                     "Total Cost (USD)",
                     value=default_cost,
                     min_value=0.0,
-                    key=f"v{i}",
+                    key=f"v_{tkr}",
                     format="%.2f",
                     help="Total money you paid to buy this position",
                 )
@@ -2288,14 +2290,14 @@ def sidebar_editor(portfolio, prices):
 
 
                 tgt    = st.number_input("Target % 1", value=float(h.get("target_pct", 0)),
-                                         min_value=0.0, max_value=100.0, key=f"t{i}", format="%.1f")
+                                         min_value=0.0, max_value=100.0, key=f"t_{tkr}", format="%.1f")
                 tgt2   = st.number_input("Target % 2", value=float(h.get("target_pct_2", 0)),
-                                         min_value=0.0, max_value=100.0, key=f"t2{i}", format="%.1f")
+                                         min_value=0.0, max_value=100.0, key=f"t2_{tkr}", format="%.1f")
                 tgt3   = st.number_input("Target % 3", value=float(h.get("target_pct_3", 0)),
-                                         min_value=0.0, max_value=100.0, key=f"t3{i}", format="%.1f")
+                                         min_value=0.0, max_value=100.0, key=f"t3_{tkr}", format="%.1f")
 
                 # ── Save direct edits ──
-                if st.button("💾 Save Changes", key=f"save_{i}"):
+                if st.button("💾 Save Changes", key=f"save_{tkr}"):
                     fresh = load_portfolio()
                     for holding in fresh["holdings"]:
                         if holding["ticker"] == h["ticker"]:
@@ -2311,8 +2313,8 @@ def sidebar_editor(portfolio, prices):
                     # Force reload from GSheet on next run
                     st.session_state.pop("portfolio_cache", None)
                     st.session_state["_gsheet_reload"] = True
-                    for key in [f"qty{i}", f"v{i}", f"t{i}",
-                                f"t2{i}", f"t3{i}"]:
+                    for key in [f"qty_{tkr}", f"v_{tkr}", f"t_{tkr}",
+                                f"t2_{tkr}", f"t3_{tkr}"]:
                         st.session_state.pop(key, None)
                     acb_fmt = f"${acb:,.4f}" if acb < 1 else f"${acb:,.2f}"
                     st.success(
@@ -2333,9 +2335,9 @@ def sidebar_editor(portfolio, prices):
 
                 with buy_tab:
                     buy_price = st.number_input("Buy Price (USD)", min_value=0.0,
-                                                key=f"buy_price_{i}", format="%.2f")
+                                                key=f"buy_price_{tkr}", format="%.2f")
                     buy_qty = st.number_input("Buy Quantity", min_value=0.0,
-                                              key=f"buy_qty_{i}", format="%.2f")
+                                              key=f"buy_qty_{tkr}", format="%.2f")
                     _saved_qty = qty  # use current input qty
                     _saved_acb = acb  # use auto-calculated acb
                     new_qty_preview = _saved_qty + buy_qty
@@ -2344,12 +2346,12 @@ def sidebar_editor(portfolio, prices):
                     st.markdown(f"<span style='color:#cccccc;font-size:12px;'>• Total Cost: <b>${buy_price * buy_qty:,.2f}</b></span>", unsafe_allow_html=True)
 
                     buy_date     = st.date_input("Date", value=datetime.now().date(),
-                                                  key=f"buy_date_{i}")
+                                                  key=f"buy_date_{tkr}")
                     buy_strategy = st.selectbox("Strategy",
                                                 ["dca", "rebalance", "momentum", "fundamental", "other"],
-                                                key=f"buy_strategy_{i}")
+                                                key=f"buy_strategy_{tkr}")
 
-                    if st.button("✅ Confirm Buy", key=f"buy_confirm_{i}"):
+                    if st.button("✅ Confirm Buy", key=f"buy_confirm_{tkr}"):
                         if buy_qty > 0:
                             # Load fresh from disk to avoid stale data
                             fresh = load_portfolio()
@@ -2390,8 +2392,8 @@ def sidebar_editor(portfolio, prices):
                             })
 
                             save_portfolio(fresh)
-                            for key in [f"v{i}", f"buy_price_{i}", f"buy_qty_{i}",
-                                        f"sell_price_{i}", f"sell_qty_{i}"]:
+                            for key in [f"v_{tkr}", f"buy_price_{tkr}", f"buy_qty_{tkr}",
+                                        f"sell_price_{tkr}", f"sell_qty_{tkr}"]:
                                 st.session_state.pop(key, None)
                             st.session_state["portfolio_cache"] = fresh
                             st.success(f"✅ Bought {buy_qty:.2f} {h['ticker']} @ ${buy_price:.2f} | New Qty: {new_qty:.4f}")
@@ -2401,9 +2403,9 @@ def sidebar_editor(portfolio, prices):
 
                 with sell_tab:
                     sell_price = st.number_input("Sell Price (USD)", min_value=0.0,
-                                                 key=f"sell_price_{i}", format="%.2f")
+                                                 key=f"sell_price_{tkr}", format="%.2f")
                     sell_qty = st.number_input("Sell Quantity", min_value=0.0,
-                                               key=f"sell_qty_{i}", format="%.2f")
+                                               key=f"sell_qty_{tkr}", format="%.2f")
                     total_proceeds = sell_price * sell_qty
                     realized_pl = (sell_price - acb) * sell_qty
                     new_qty_sell = qty - sell_qty
@@ -2417,12 +2419,12 @@ def sidebar_editor(portfolio, prices):
                     st.write(f"• AVG Price (USD): ${acb:,.4f}")
 
                     sell_date     = st.date_input("Date", value=datetime.now().date(),
-                                                   key=f"sell_date_{i}")
+                                                   key=f"sell_date_{tkr}")
                     sell_strategy = st.selectbox("Strategy",
                                                   ["dca", "rebalance", "momentum", "fundamental", "other"],
-                                                  key=f"sell_strategy_{i}")
+                                                  key=f"sell_strategy_{tkr}")
 
-                    if st.button("✅ Confirm Sell", key=f"sell_confirm_{i}"):
+                    if st.button("✅ Confirm Sell", key=f"sell_confirm_{tkr}"):
                         if sell_qty <= 0:
                             st.error("Enter a sell quantity greater than 0.")
                         else:
@@ -2463,8 +2465,8 @@ def sidebar_editor(portfolio, prices):
                             })
 
                             save_portfolio(fresh)
-                            for key in [f"v{i}", f"buy_price_{i}", f"buy_qty_{i}",
-                                        f"sell_price_{i}", f"sell_qty_{i}"]:
+                            for key in [f"v_{tkr}", f"buy_price_{tkr}", f"buy_qty_{tkr}",
+                                        f"sell_price_{tkr}", f"sell_qty_{tkr}"]:
                                 st.session_state.pop(key, None)
                             st.session_state["portfolio_cache"] = fresh
                             pnl_sign = "+" if realized_pnl >= 0 else ""
@@ -2474,7 +2476,7 @@ def sidebar_editor(portfolio, prices):
                 # ── Delete Asset ──
                 st.markdown("---")
                 if st.button(f"🗑 Remove {h['ticker']} from portfolio",
-                             key=f"del_asset_{i}",
+                             key=f"del_asset_{tkr}",
                              help="Remove asset — proceeds & realized P&L pulled from Trade Journal"):
                     fresh = load_portfolio()
                     _ticker = h["ticker"].upper()
@@ -2600,7 +2602,16 @@ def sidebar_editor(portfolio, prices):
                 st.success(f"✅ {new_asset} added!")
                 st.rerun()
 
-    portfolio["holdings"] = sort_holdings(updated_holdings)
+    _updated_tickers = [h["ticker"].upper() for h in updated_holdings]
+    if len(updated_holdings) != len(portfolio["holdings"]) or \
+       len(set(_updated_tickers)) != len(_updated_tickers):
+        st.error(
+            "⚠️ Phát hiện bất thường trong dữ liệu holdings "
+            "(ticker trùng lặp hoặc số lượng phần tử không khớp) — "
+            "đã hủy cập nhật để tránh hỏng dữ liệu."
+        )
+    else:
+        portfolio["holdings"] = sort_holdings(updated_holdings)
     return portfolio
 
 
