@@ -2120,6 +2120,27 @@ def generate_holdings_table(display_df, df):
 
     return html
 
+
+def make_trade_record(ticker, action, qty, price_usd, date, strategy,
+                       notes="", emotion="neutral", fees_usd=0.0, realized_pnl=None):
+    """Build a single Trade Journal record with the schema shared across
+    every place a trade gets logged (BUY/SELL confirm, Add New Asset)."""
+    return {
+        "id":           str(uuid.uuid4()),
+        "date":         str(date),
+        "ticker":       ticker.upper(),
+        "action":       action,
+        "qty":          qty,
+        "price_usd":    price_usd,
+        "total_usd":    qty * price_usd,
+        "fees_usd":     fees_usd,
+        "notes":        notes,
+        "emotion":      emotion,
+        "strategy":     strategy,
+        "realized_pnl": realized_pnl,
+    }
+
+
 # ─── Sidebar — edit portfolio ─────────────────────────────────────────────────
 def sidebar_editor(portfolio, prices):
     # Force reload button
@@ -2386,20 +2407,10 @@ def sidebar_editor(portfolio, prices):
                                     _ch["qty"] = max(0.0, float(_ch["qty"]) - _buy_total)
                                     break
 
-                            fresh.setdefault("trades", []).append({
-                                "id":           str(uuid.uuid4()),
-                                "date":         str(buy_date),
-                                "ticker":       h["ticker"].upper(),
-                                "action":       "BUY",
-                                "qty":          buy_qty,
-                                "price_usd":    buy_price,
-                                "total_usd":    buy_price * buy_qty,
-                                "fees_usd":     0.0,
-                                "notes":        "",
-                                "emotion":      "neutral",
-                                "strategy":     buy_strategy,
-                                "realized_pnl": None,
-                            })
+                            fresh.setdefault("trades", []).append(make_trade_record(
+                                ticker=h["ticker"], action="BUY", qty=buy_qty,
+                                price_usd=buy_price, date=buy_date, strategy=buy_strategy,
+                            ))
 
                             save_portfolio(fresh)
                             for key in [f"v_{tkr}", f"buy_price_{tkr}", f"buy_qty_{tkr}",
@@ -2585,6 +2596,10 @@ def sidebar_editor(portfolio, prices):
         new_tgt2 = st.number_input("Target % 2",  min_value=0.0, max_value=100.0, key="new_t2", format="%.1f")
         new_tgt3 = st.number_input("Target % 3",  min_value=0.0, max_value=100.0, key="new_t3", format="%.1f")
         new_fixed = st.number_input("Fixed %",    min_value=0.0, max_value=100.0, key="new_f",  format="%.1f")
+        new_date = st.date_input("Trade Date", value=datetime.now().date(), key="new_date")
+        new_strategy = st.selectbox("Strategy",
+                                    ["dca", "rebalance", "momentum", "fundamental", "other"],
+                                    key="new_strategy")
 
         if st.button("Add Asset"):
             if not new_asset:
@@ -2603,10 +2618,14 @@ def sidebar_editor(portfolio, prices):
                     "target_pct": new_tgt, "target_pct_2": new_tgt2, "target_pct_3": new_tgt3,
                     "fixed_pct": new_fixed,
                 })
+                fresh.setdefault("trades", []).append(make_trade_record(
+                    ticker=new_asset, action="BUY", qty=new_qty,
+                    price_usd=new_acb, date=new_date, strategy=new_strategy,
+                ))
                 save_portfolio(fresh)
                 st.session_state["portfolio_cache"] = fresh
                 for k in ["new_as", "new_qty", "new_v", "new_t", "new_t2", "new_t3", "new_f",
-                          "new_type", "_new_as_prev", "_new_lookup"]:
+                          "new_type", "new_date", "new_strategy", "_new_as_prev", "_new_lookup"]:
                     st.session_state.pop(k, None)
                 st.session_state["portfolio_dirty"] = True
                 st.success(f"✅ {new_asset} added!")
