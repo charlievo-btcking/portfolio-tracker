@@ -471,6 +471,16 @@ def sort_holdings(holdings: list) -> list:
     )
 
 
+def prune_zero_holdings(holdings: list) -> list:
+    """Drop holdings with qty <= 0 (fully sold / never bought).
+    Cash is always kept, even at qty == 0, since it's a fixed row
+    of the portfolio. Returns a new list; does not mutate input."""
+    return [
+        h for h in holdings
+        if h.get("type") == "cash" or float(h.get("qty") or 0) > 0
+    ]
+
+
 def load_portfolio() -> dict:
     """
     Cloud: reads from GSheet ONCE per session, caches in session_state.
@@ -2611,7 +2621,7 @@ def sidebar_editor(portfolio, prices):
             "đã hủy cập nhật để tránh hỏng dữ liệu."
         )
     else:
-        portfolio["holdings"] = sort_holdings(updated_holdings)
+        portfolio["holdings"] = sort_holdings(prune_zero_holdings(updated_holdings))
     return portfolio
 
 
@@ -3587,6 +3597,7 @@ def main():
     if "portfolio_cache" not in st.session_state:
         st.session_state["_gsheet_reload"] = True
     portfolio = load_portfolio()
+    portfolio["holdings"] = prune_zero_holdings(portfolio["holdings"])
     portfolio["holdings"] = sort_holdings(portfolio["holdings"])
 
     # ── Header ──
@@ -3871,7 +3882,12 @@ def main():
 """, unsafe_allow_html=True)
     else:
         # ── Filters ──
-        unique_tickers = sorted(set(t["ticker"] for t in trades))
+        # Build from trade history ∪ current holdings so a fully-sold asset
+        # (e.g. MSFT, GLD) stays filterable even after it's pruned from holdings.
+        unique_tickers = sorted(
+            {t["ticker"] for t in trades} |
+            {h["ticker"] for h in portfolio.get("holdings", [])}
+        )
         fc1, fc2, fc3 = st.columns(3)
         with fc1:
             filter_ticker = st.selectbox("Asset", ["All"] + unique_tickers, key="tj_f_ticker")
