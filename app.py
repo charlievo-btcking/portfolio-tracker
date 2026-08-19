@@ -438,6 +438,7 @@ def load_from_gsheet() -> dict | None:
                 "emotion":      str(r.get("emotion", "neutral")),
                 "strategy":     str(r.get("strategy", "dca")),
                 "realized_pnl": float(r["realized_pnl"]) if r.get("realized_pnl") not in ("", None) else None,
+                "funding":      str(r.get("funding", "") or "cash"),
             }
             data["trades"].append(trade)
     except Exception:
@@ -623,7 +624,7 @@ def save_portfolio(data: dict):
     trades = data.get("trades", [])
     trade_headers = ["id", "date", "ticker", "action", "qty",
                      "price_usd", "total_usd", "fees_usd",
-                     "notes", "emotion", "strategy", "realized_pnl"]
+                     "notes", "emotion", "strategy", "realized_pnl", "funding"]
     trade_rows = [trade_headers]
     for t in trades:
         trade_rows.append([
@@ -639,6 +640,7 @@ def save_portfolio(data: dict):
             str(t.get("emotion", "")),
             str(t.get("strategy", "")),
             str(t.get("realized_pnl", "")) if t.get("realized_pnl") is not None else "",
+            str(t.get("funding", "") or "cash"),
         ])
     for _attempt in range(3):
         try:
@@ -2122,9 +2124,13 @@ def generate_holdings_table(display_df, df):
 
 
 def make_trade_record(ticker, action, qty, price_usd, date, strategy,
-                       notes="", emotion="neutral", fees_usd=0.0, realized_pnl=None):
+                       notes="", emotion="neutral", fees_usd=0.0, realized_pnl=None,
+                       funding="cash"):
     """Build a single Trade Journal record with the schema shared across
-    every place a trade gets logged (BUY/SELL confirm, Add New Asset)."""
+    every place a trade gets logged (BUY/SELL confirm, Add New Asset).
+    funding: "cash" (deducted from the CASH holding) or "external" (money
+    from outside the portfolio, CASH untouched). SELL trades always keep
+    the default "cash" since proceeds are always added to CASH."""
     return {
         "id":           str(uuid.uuid4()),
         "date":         str(date),
@@ -2138,6 +2144,7 @@ def make_trade_record(ticker, action, qty, price_usd, date, strategy,
         "emotion":      emotion,
         "strategy":     strategy,
         "realized_pnl": realized_pnl,
+        "funding":      funding,
     }
 
 
@@ -2381,11 +2388,29 @@ def sidebar_editor(portfolio, prices):
                     buy_strategy = st.selectbox("Strategy",
                                                 ["dca", "rebalance", "momentum", "fundamental", "other"],
                                                 key=f"buy_strategy_{tkr}")
+                    buy_fund = st.radio("Nguồn tiền", ["Từ CASH", "Tiền ngoài"],
+                                        horizontal=True, key=f"buy_fund_{tkr}")
 
                     if st.button("✅ Confirm Buy", key=f"buy_confirm_{tkr}"):
                         if buy_qty > 0:
                             # Load fresh from disk to avoid stale data
                             fresh = load_portfolio()
+
+                            _buy_total = buy_price * buy_qty
+                            _funding   = "cash" if buy_fund == "Từ CASH" else "external"
+
+                            # Validate CASH balance up front — never silently clamp
+                            if _funding == "cash":
+                                _cash_bal = next(
+                                    (float(c["qty"]) for c in fresh["holdings"] if c["ticker"].upper() == "CASH"),
+                                    0.0,
+                                )
+                                if _buy_total > _cash_bal:
+                                    st.error(
+                                        f"❌ Không đủ CASH: số dư hiện có ${_cash_bal:,.2f}, "
+                                        f"cần ${_buy_total:,.2f}. Chọn \"Tiền ngoài\" nếu mua bằng tiền khác."
+                                    )
+                                    st.stop()
 
                             # Find and update the holding in fresh data
                             new_qty = buy_qty
@@ -2400,16 +2425,17 @@ def sidebar_editor(portfolio, prices):
                                     holding["acb_usd"] = new_acb
                                     break
 
-                            # Deduct buy cost from CASH
-                            _buy_total = buy_price * buy_qty
-                            for _ch in fresh["holdings"]:
-                                if _ch["ticker"].upper() == "CASH":
-                                    _ch["qty"] = max(0.0, float(_ch["qty"]) - _buy_total)
-                                    break
+                            # Deduct buy cost from CASH — only when funded from CASH
+                            if _funding == "cash":
+                                for _ch in fresh["holdings"]:
+                                    if _ch["ticker"].upper() == "CASH":
+                                        _ch["qty"] = float(_ch["qty"]) - _buy_total
+                                        break
 
                             fresh.setdefault("trades", []).append(make_trade_record(
                                 ticker=h["ticker"], action="BUY", qty=buy_qty,
                                 price_usd=buy_price, date=buy_date, strategy=buy_strategy,
+                                funding=_funding,
                             ))
 
                             save_portfolio(fresh)
@@ -2483,6 +2509,7 @@ def sidebar_editor(portfolio, prices):
                                 "emotion":      "neutral",
                                 "strategy":     sell_strategy,
                                 "realized_pnl": realized_pnl,
+                                "funding":      "cash",
                             })
 
                             save_portfolio(fresh)
@@ -2600,6 +2627,8 @@ def sidebar_editor(portfolio, prices):
         new_strategy = st.selectbox("Strategy",
                                     ["dca", "rebalance", "momentum", "fundamental", "other"],
                                     key="new_strategy")
+        new_fund = st.radio("Nguồn tiền", ["Từ CASH", "Tiền ngoài"],
+                            horizontal=True, key="new_fund")
 
         if st.button("Add Asset"):
             if not new_asset:
@@ -2607,25 +2636,51 @@ def sidebar_editor(portfolio, prices):
             elif not live_price:
                 st.error("❌ Ticker not found — cannot add.")
             else:
+                # Load fresh data to avoid overwriting unsaved changes to other holdings
+                fresh = load_portfolio()
+                _new_total = new_qty * new_acb
+                _new_funding = "cash" if new_fund == "Từ CASH" else "external"
+
+                # Validate CASH balance up front — never silently clamp
+                if _new_funding == "cash":
+                    _new_cash_bal = next(
+                        (float(c["qty"]) for c in fresh["holdings"] if c["ticker"].upper() == "CASH"),
+                        0.0,
+                    )
+                    if _new_total > _new_cash_bal:
+                        st.error(
+                            f"❌ Không đủ CASH: số dư hiện có ${_new_cash_bal:,.2f}, "
+                            f"cần ${_new_total:,.2f}. Chọn \"Tiền ngoài\" nếu mua bằng tiền khác."
+                        )
+                        st.stop()
+
                 # Persist CoinGecko mapping so fetch_prices() works for new crypto
                 if cg_id:
                     COINGECKO_MAP[new_asset] = cg_id
-                # Load fresh data to avoid overwriting unsaved changes to other holdings
-                fresh = load_portfolio()
                 fresh["holdings"].append({
                     "name": new_asset, "ticker": new_asset, "type": new_type,
                     "qty": new_qty, "acb_usd": new_acb,
                     "target_pct": new_tgt, "target_pct_2": new_tgt2, "target_pct_3": new_tgt3,
                     "fixed_pct": new_fixed,
                 })
+
+                # Deduct buy cost from CASH — only when funded from CASH
+                if _new_funding == "cash":
+                    for _ch in fresh["holdings"]:
+                        if _ch["ticker"].upper() == "CASH":
+                            _ch["qty"] = float(_ch["qty"]) - _new_total
+                            break
+
                 fresh.setdefault("trades", []).append(make_trade_record(
                     ticker=new_asset, action="BUY", qty=new_qty,
                     price_usd=new_acb, date=new_date, strategy=new_strategy,
+                    funding=_new_funding,
                 ))
                 save_portfolio(fresh)
                 st.session_state["portfolio_cache"] = fresh
                 for k in ["new_as", "new_qty", "new_v", "new_t", "new_t2", "new_t3", "new_f",
-                          "new_type", "new_date", "new_strategy", "_new_as_prev", "_new_lookup"]:
+                          "new_type", "new_date", "new_strategy", "new_fund",
+                          "_new_as_prev", "_new_lookup"]:
                     st.session_state.pop(k, None)
                 st.session_state["portfolio_dirty"] = True
                 st.success(f"✅ {new_asset} added!")
@@ -3947,6 +4002,7 @@ def main():
             '<col style="width:130px">'   # Price (USD)
             '<col style="width:130px">'   # Total (USD)
             '<col style="width:120px">'   # Strategy
+            '<col style="width:110px">'   # Funding
             '</colgroup>'
         )
         TH = ("padding:8px 10px; border:1px solid #e0e0e0; font-size:11px; "
@@ -3965,6 +4021,7 @@ def main():
             f'<th style="{TH} text-align:right;">Price (USD)</th>'
             f'<th style="{TH} text-align:right;">Total (USD)</th>'
             f'<th style="{TH} text-align:left;">Strategy</th>'
+            f'<th style="{TH} text-align:left;">Funding</th>'
             '</tr></thead></table></div>'
         )
 
@@ -3982,6 +4039,12 @@ def main():
             strat_color = STRATEGY_COLOR.get(strat, "#888888")
             strat_html = f'<span style="color:{strat_color};">{strat}</span>'
 
+            funding = t.get("funding", "cash") or "cash"
+            funding_html = (
+                '<span style="color:#00d4aa;">💰 cash</span>' if funding == "cash"
+                else '<span style="color:#ab47bc;">🌐 external</span>'
+            )
+
             return (
                 '<div style="overflow-x:auto; margin:0; margin-top:-1px; margin-bottom:0; padding:0;">'
                 '<table style="width:100%; border-collapse:collapse; font-family:\'IBM Plex Mono\',monospace; font-size:12px; table-layout:fixed; margin:0; padding:0;">'
@@ -3994,6 +4057,7 @@ def main():
                 f'<td style="{TD} text-align:right;">${t["price_usd"]:,.4f}</td>'
                 f'<td style="{TD} text-align:right;">${t["total_usd"]:,.2f}</td>'
                 f'<td style="{TD} text-align:left;">{strat_html}</td>'
+                f'<td style="{TD} text-align:left;">{funding_html}</td>'
                 f'</tr></tbody></table></div>'
             )
 
