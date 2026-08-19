@@ -2388,7 +2388,8 @@ def sidebar_editor(portfolio, prices):
                     buy_strategy = st.selectbox("Strategy",
                                                 ["dca", "rebalance", "momentum", "fundamental", "other"],
                                                 key=f"buy_strategy_{tkr}")
-                    buy_fund = st.radio("Nguồn tiền", ["Từ CASH", "Tiền ngoài"],
+                    buy_fund = st.radio("Funding Source", ["cash", "external"],
+                                        format_func=lambda v: "From CASH" if v == "cash" else "External Funds",
                                         horizontal=True, key=f"buy_fund_{tkr}")
 
                     if st.button("✅ Confirm Buy", key=f"buy_confirm_{tkr}"):
@@ -2397,7 +2398,7 @@ def sidebar_editor(portfolio, prices):
                             fresh = load_portfolio()
 
                             _buy_total = buy_price * buy_qty
-                            _funding   = "cash" if buy_fund == "Từ CASH" else "external"
+                            _funding   = buy_fund
 
                             # Validate CASH balance up front — never silently clamp
                             if _funding == "cash":
@@ -2407,8 +2408,8 @@ def sidebar_editor(portfolio, prices):
                                 )
                                 if _buy_total > _cash_bal:
                                     st.error(
-                                        f"❌ Không đủ CASH: số dư hiện có ${_cash_bal:,.2f}, "
-                                        f"cần ${_buy_total:,.2f}. Chọn \"Tiền ngoài\" nếu mua bằng tiền khác."
+                                        f"❌ Insufficient CASH: balance is ${_cash_bal:,.2f}, "
+                                        f"need ${_buy_total:,.2f}. Choose \"External Funds\" if buying with other money."
                                     )
                                     st.stop()
 
@@ -2627,7 +2628,8 @@ def sidebar_editor(portfolio, prices):
         new_strategy = st.selectbox("Strategy",
                                     ["dca", "rebalance", "momentum", "fundamental", "other"],
                                     key="new_strategy")
-        new_fund = st.radio("Nguồn tiền", ["Từ CASH", "Tiền ngoài"],
+        new_fund = st.radio("Funding Source", ["cash", "external"],
+                            format_func=lambda v: "From CASH" if v == "cash" else "External Funds",
                             horizontal=True, key="new_fund")
 
         if st.button("Add Asset"):
@@ -2639,7 +2641,7 @@ def sidebar_editor(portfolio, prices):
                 # Load fresh data to avoid overwriting unsaved changes to other holdings
                 fresh = load_portfolio()
                 _new_total = new_qty * new_acb
-                _new_funding = "cash" if new_fund == "Từ CASH" else "external"
+                _new_funding = new_fund
 
                 # Validate CASH balance up front — never silently clamp
                 if _new_funding == "cash":
@@ -2649,8 +2651,8 @@ def sidebar_editor(portfolio, prices):
                     )
                     if _new_total > _new_cash_bal:
                         st.error(
-                            f"❌ Không đủ CASH: số dư hiện có ${_new_cash_bal:,.2f}, "
-                            f"cần ${_new_total:,.2f}. Chọn \"Tiền ngoài\" nếu mua bằng tiền khác."
+                            f"❌ Insufficient CASH: balance is ${_new_cash_bal:,.2f}, "
+                            f"need ${_new_total:,.2f}. Choose \"External Funds\" if buying with other money."
                         )
                         st.stop()
 
@@ -2690,9 +2692,9 @@ def sidebar_editor(portfolio, prices):
     if len(updated_holdings) != len(portfolio["holdings"]) or \
        len(set(_updated_tickers)) != len(_updated_tickers):
         st.error(
-            "⚠️ Phát hiện bất thường trong dữ liệu holdings "
-            "(ticker trùng lặp hoặc số lượng phần tử không khớp) — "
-            "đã hủy cập nhật để tránh hỏng dữ liệu."
+            "⚠️ Detected an anomaly in the holdings data "
+            "(duplicate ticker or mismatched element count) — "
+            "update cancelled to prevent data corruption."
         )
     else:
         portfolio["holdings"] = sort_holdings(prune_zero_holdings(updated_holdings))
