@@ -482,112 +482,6 @@ def prune_zero_holdings(holdings: list) -> list:
     ]
 
 
-def check_integrity(portfolio: dict) -> list[dict]:
-    """Warning-only reconciliation between holdings and trade history.
-
-    For every non-CASH ticker that has at least one trade record, replays
-    its BUY/SELL trades in date order using the exact same running
-    average-cost math as the Confirm Buy / Confirm Sell handlers (BUY
-    raises the average, SELL only reduces quantity), then compares the
-    result to the stored holding. CASH is excluded from replay because
-    most of its movement is implicit (buy/sell of other tickers debits or
-    credits CASH without a matching CASH trade record) — replaying only
-    CASH-ticker trades would never match and would flood the panel with
-    guaranteed false positives.
-
-    Never writes anywhere and never mutates `portfolio` — report only.
-    Returns a list of {ticker, type, expected, found} dicts; entries with
-    info_only=True are notes (e.g. "no trade history"), not warnings.
-    """
-    issues = []
-    holdings = portfolio.get("holdings", [])
-    trades   = portfolio.get("trades", [])
-
-    # Duplicate tickers within holdings
-    counts = {}
-    for h in holdings:
-        tkr = str(h.get("ticker", "")).upper()
-        counts[tkr] = counts.get(tkr, 0) + 1
-    for tkr, n in counts.items():
-        if n > 1:
-            issues.append({"ticker": tkr, "type": "duplicate_holding",
-                            "expected": "1 entry", "found": f"{n} entries"})
-
-    # Negative qty / acb_usd anywhere; CASH's negative balance is its own check
-    for h in holdings:
-        tkr = str(h.get("ticker", "")).upper()
-        qty = float(h.get("qty") or 0)
-        acb = float(h.get("acb_usd") or 0)
-        if h.get("type") == "cash":
-            if qty < 0:
-                issues.append({"ticker": tkr, "type": "negative_cash",
-                                "expected": ">= $0.00", "found": f"${qty:,.2f}"})
-            continue
-        if qty < 0:
-            issues.append({"ticker": tkr, "type": "negative_qty",
-                            "expected": ">= 0", "found": f"{qty:.4f}"})
-        if acb < 0:
-            issues.append({"ticker": tkr, "type": "negative_acb",
-                            "expected": ">= $0.00", "found": f"${acb:,.4f}"})
-
-    # Reconstruct expected qty/avg-cost per ticker from trade history
-    trades_by_ticker = {}
-    for t in trades:
-        trades_by_ticker.setdefault(str(t.get("ticker", "")).upper(), []).append(t)
-    holdings_by_ticker = {str(h.get("ticker", "")).upper(): h for h in holdings}
-    all_tickers = set(holdings_by_ticker) | set(trades_by_ticker)
-
-    for tkr in sorted(all_tickers):
-        if tkr == "CASH":
-            continue
-
-        holding    = holdings_by_ticker.get(tkr)
-        actual_qty = float(holding.get("qty") or 0) if holding else 0.0
-        t_list     = sorted(trades_by_ticker.get(tkr, []), key=lambda x: x.get("date", ""))
-
-        if not t_list:
-            # Known false positive: holdings that pre-date the Trade Journal
-            # (or were added without a matching trade) — report as a note,
-            # not a warning, and skip mismatch checks entirely for it.
-            if holding is not None and actual_qty > 0:
-                issues.append({
-                    "ticker": tkr, "type": "no_trades", "info_only": True,
-                    "expected": "trade history", "found": "0 trade records",
-                })
-            continue
-
-        # Replay BUY/SELL in date order — mirrors Confirm Buy / Confirm Sell exactly
-        exp_qty = 0.0
-        exp_acb = 0.0
-        for t in t_list:
-            t_qty   = float(t.get("qty") or 0)
-            t_price = float(t.get("price_usd") or 0)
-            if t.get("action") == "BUY":
-                new_qty = exp_qty + t_qty
-                if new_qty > 0:
-                    exp_acb = (exp_qty * exp_acb + t_qty * t_price) / new_qty
-                exp_qty = new_qty
-            elif t.get("action") == "SELL":
-                exp_qty -= t_qty  # acb is unchanged by a sell, same as Confirm Sell
-
-        if holding is None:
-            continue  # nothing stored to compare the reconstruction against
-
-        actual_acb = float(holding.get("acb_usd") or 0)
-
-        if abs(exp_qty - actual_qty) > 0.0001:
-            issues.append({"ticker": tkr, "type": "qty_mismatch",
-                            "expected": f"{exp_qty:.4f}", "found": f"{actual_qty:.4f}"})
-
-        if exp_acb > 0:
-            rel_diff = abs(exp_acb - actual_acb) / exp_acb * 100
-            if rel_diff > 0.5:
-                issues.append({"ticker": tkr, "type": "acb_mismatch",
-                                "expected": f"${exp_acb:,.4f}", "found": f"${actual_acb:,.4f}"})
-
-    return issues
-
-
 def load_portfolio() -> dict:
     """
     Cloud: reads from GSheet ONCE per session, caches in session_state.
@@ -639,7 +533,7 @@ def load_portfolio() -> dict:
     # GSheet empty or failed — use local JSON and push to GSheet
     local_data = _load_and_fix_local()
     local_data["holdings"] = sort_holdings(local_data.get("holdings", []))
-    save_portfolio(local_data, "load_fallback")
+    save_portfolio(local_data)
     st.session_state["portfolio_cache"] = local_data
     return local_data
 
@@ -657,151 +551,8 @@ def get_gsheet_client():
         return None
 
 
-# ─── Snapshots (backup & restore) ──────────────────────────────────────────
-SNAPSHOT_SHEET_NAME = "snapshots"
-SNAPSHOT_HEADERS    = ["timestamp", "trigger", "holdings_count", "trades_count", "json_blob"]
-SNAPSHOT_MAX_ROWS   = 30
 
-
-def write_snapshot(portfolio: dict, trigger_label: str = "unknown", sh=None) -> None:
-    """Append one full-portfolio snapshot row to the 'snapshots' worksheet,
-    so it can be restored later from the sidebar.
-
-    Serialises holdings + trades + meta (usd_cad_rate, realized_pnl_total)
-    to JSON and appends [timestamp, trigger_label, holdings_count,
-    trades_count, json_blob]. Creates the worksheet if missing, trims it to
-    the SNAPSHOT_MAX_ROWS most recent rows, and skips writing if the new
-    blob is byte-identical to the most recent snapshot (Streamlit reruns
-    often — this avoids 30 duplicate rows from one user action).
-
-    Pass an already-open `sh` (spreadsheet handle) to reuse the caller's
-    existing connection instead of authenticating again.
-
-    Best-effort only: wrapped entirely in try/except so a snapshot failure
-    can NEVER block or break the real save. Failures are logged quietly
-    (printed, not shown in the UI) and swallowed.
-    """
-    try:
-        if sh is None:
-            try:
-                spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
-            except Exception:
-                return  # local mode — nothing to snapshot into
-            client = get_gsheet_client()
-            if client is None:
-                return
-            sh = client.open_by_key(spreadsheet_id)
-
-        try:
-            snap_sheet = sh.worksheet(SNAPSHOT_SHEET_NAME)
-        except gspread.exceptions.WorksheetNotFound:
-            snap_sheet = sh.add_worksheet(
-                title=SNAPSHOT_SHEET_NAME, rows=SNAPSHOT_MAX_ROWS + 10, cols=len(SNAPSHOT_HEADERS)
-            )
-            snap_sheet.append_row(SNAPSHOT_HEADERS)
-
-        holdings = portfolio.get("holdings", [])
-        trades   = portfolio.get("trades", [])
-        blob = json.dumps({
-            "holdings":           holdings,
-            "trades":             trades,
-            "usd_cad_rate":       portfolio.get("usd_cad_rate", 1.38),
-            "realized_pnl_total": portfolio.get("realized_pnl_total", 0) or 0,
-        }, sort_keys=True)
-
-        existing = snap_sheet.get_all_values()
-        if not existing:
-            snap_sheet.append_row(SNAPSHOT_HEADERS)
-            existing = [SNAPSHOT_HEADERS]
-
-        # Skip noise: identical to the most recent snapshot already on record
-        if len(existing) > 1 and len(existing[-1]) >= 5 and existing[-1][4] == blob:
-            return
-
-        timestamp = datetime.now().isoformat(timespec="seconds")
-        snap_sheet.append_row([timestamp, trigger_label, len(holdings), len(trades), blob])
-
-        total_data_rows = (len(existing) - 1) + 1  # existing data rows + the one just appended
-        if total_data_rows > SNAPSHOT_MAX_ROWS:
-            excess = total_data_rows - SNAPSHOT_MAX_ROWS
-            snap_sheet.delete_rows(2, 1 + excess)  # oldest rows sit right after the header
-    except Exception as e:
-        print(f"[write_snapshot] skipped ({trigger_label}): {e}")  # never let this break the real save
-
-
-@st.cache_data(ttl=30)
-def list_snapshots() -> list[dict]:
-    """Read every row from the 'snapshots' worksheet, newest first.
-
-    Cached briefly (like fetch_prices()) so the Backup & Restore expander
-    doesn't hit the Sheets API on every Streamlit rerun — only once every
-    30s at most. Read-only; never writes anything. Returns [] on any
-    failure (no secrets, no worksheet yet, etc.) rather than raising.
-    """
-    try:
-        spreadsheet_id = st.secrets["sheets"]["spreadsheet_id"]
-    except Exception:
-        return []
-    client = get_gsheet_client()
-    if client is None:
-        return []
-    try:
-        sh = client.open_by_key(spreadsheet_id)
-        rows = sh.worksheet(SNAPSHOT_SHEET_NAME).get_all_values()
-    except Exception:
-        return []
-
-    if len(rows) <= 1:
-        return []
-
-    out = []
-    for row in rows[1:]:
-        if len(row) < 5:
-            continue
-        try:
-            holdings_count = int(float(row[2]))
-        except (ValueError, TypeError):
-            holdings_count = 0
-        try:
-            trades_count = int(float(row[3]))
-        except (ValueError, TypeError):
-            trades_count = 0
-        out.append({
-            "timestamp":      row[0],
-            "trigger":        row[1],
-            "holdings_count": holdings_count,
-            "trades_count":   trades_count,
-            "json_blob":      row[4],
-        })
-    out.reverse()  # newest first
-    return out
-
-
-def diff_snapshot(current: dict, snapshot_data: dict) -> dict:
-    """Read-only comparison for the Preview button: what would change if
-    `snapshot_data` were restored over `current`. Never mutates either."""
-    cur_by_tkr  = {str(h.get("ticker", "")).upper(): h for h in current.get("holdings", [])}
-    snap_by_tkr = {str(h.get("ticker", "")).upper(): h for h in snapshot_data.get("holdings", [])}
-
-    added   = sorted(t for t in snap_by_tkr if t not in cur_by_tkr)
-    removed = sorted(t for t in cur_by_tkr if t not in snap_by_tkr)
-    changed = sorted(
-        t for t in snap_by_tkr
-        if t in cur_by_tkr and (
-            round(float(cur_by_tkr[t].get("qty", 0) or 0), 6) != round(float(snap_by_tkr[t].get("qty", 0) or 0), 6)
-            or round(float(cur_by_tkr[t].get("acb_usd", 0) or 0), 6) != round(float(snap_by_tkr[t].get("acb_usd", 0) or 0), 6)
-        )
-    )
-    return {
-        "added": added,
-        "removed": removed,
-        "changed": changed,
-        "trade_count_now":      len(current.get("trades", [])),
-        "trade_count_snapshot": len(snapshot_data.get("trades", [])),
-    }
-
-
-def save_portfolio(data: dict, trigger_label: str = "unknown"):
+def save_portfolio(data: dict):
     # Always save locally
     try:
         with open(PORTFOLIO_FILE, "w") as f:
@@ -836,10 +587,6 @@ def save_portfolio(data: dict, trigger_label: str = "unknown"):
                 return  # silently skip
     if sh is None:
         return  # silently skip
-
-    # Snapshot the state we're about to write, BEFORE it overwrites the
-    # holdings/trades/meta sheets below — reuses this same `sh` connection.
-    write_snapshot(data, trigger_label, sh=sh)
 
     # Save holdings
     holdings = data.get("holdings", [])
@@ -2474,7 +2221,7 @@ def sidebar_editor(portfolio, prices):
                         "strategy":     "other",
                         "realized_pnl": None,
                     })
-                    save_portfolio(fresh, "cash_add")
+                    save_portfolio(fresh)
                     st.session_state["portfolio_cache"] = fresh
                     st.session_state[f"v_usd_{tkr}"] = 0.0
                     st.session_state[f"v_cad_{tkr}"] = 0.0
@@ -2525,7 +2272,7 @@ def sidebar_editor(portfolio, prices):
                             "strategy":     "other",
                             "realized_pnl": 0.0,
                         })
-                        save_portfolio(fresh, "cash_withdraw")
+                        save_portfolio(fresh)
                         st.session_state["portfolio_cache"] = fresh
                         st.session_state[f"wd_usd_{tkr}"] = 0.0
                         st.session_state[f"wd_cad_{tkr}"] = 0.0
@@ -2600,7 +2347,7 @@ def sidebar_editor(portfolio, prices):
                             holding["target_pct_3"] = tgt3
                             holding["type"]         = selected_type
                             break
-                    save_portfolio(fresh, "edit")
+                    save_portfolio(fresh)
                     # Force reload from GSheet on next run
                     st.session_state.pop("portfolio_cache", None)
                     st.session_state["_gsheet_reload"] = True
@@ -2692,7 +2439,7 @@ def sidebar_editor(portfolio, prices):
                                 funding=_funding,
                             ))
 
-                            save_portfolio(fresh, "buy")
+                            save_portfolio(fresh)
                             for key in [f"v_{tkr}", f"buy_price_{tkr}", f"buy_qty_{tkr}",
                                         f"sell_price_{tkr}", f"sell_qty_{tkr}"]:
                                 st.session_state.pop(key, None)
@@ -2766,7 +2513,7 @@ def sidebar_editor(portfolio, prices):
                                 "funding":      "cash",
                             })
 
-                            save_portfolio(fresh, "sell")
+                            save_portfolio(fresh)
                             for key in [f"v_{tkr}", f"buy_price_{tkr}", f"buy_qty_{tkr}",
                                         f"sell_price_{tkr}", f"sell_qty_{tkr}"]:
                                 st.session_state.pop(key, None)
@@ -2806,7 +2553,7 @@ def sidebar_editor(portfolio, prices):
                         if x["ticker"].upper() != _ticker
                     ]
 
-                    save_portfolio(fresh, "delete_asset")
+                    save_portfolio(fresh)
                     st.session_state["portfolio_cache"] = fresh
                     st.session_state["_gsheet_reload"] = True
                     _pnl_sign = "+" if _ticker_realized >= 0 else ""
@@ -2931,7 +2678,7 @@ def sidebar_editor(portfolio, prices):
                     price_usd=new_acb, date=new_date, strategy=new_strategy,
                     funding=_new_funding,
                 ))
-                save_portfolio(fresh, "add_asset")
+                save_portfolio(fresh)
                 st.session_state["portfolio_cache"] = fresh
                 for k in ["new_as", "new_qty", "new_v", "new_t", "new_t2", "new_t3", "new_f",
                           "new_type", "new_date", "new_strategy", "new_fund",
@@ -2940,107 +2687,6 @@ def sidebar_editor(portfolio, prices):
                 st.session_state["portfolio_dirty"] = True
                 st.success(f"✅ {new_asset} added!")
                 st.rerun()
-
-    # ── Data Integrity ──
-    # Runs on `portfolio` as received (the actual persisted state), not on
-    # the in-progress `updated_holdings` draft — pure in-memory arithmetic,
-    # no API calls, never modifies anything.
-    _integrity_issues  = check_integrity(portfolio)
-    _integrity_warnings = [i for i in _integrity_issues if not i.get("info_only")]
-    _integrity_notes    = [i for i in _integrity_issues if i.get("info_only")]
-
-    _integrity_title = (
-        "🔍 Data Integrity" if not _integrity_warnings
-        else f"🔍 Data Integrity ({len(_integrity_warnings)} issue{'s' if len(_integrity_warnings) != 1 else ''})"
-    )
-    with st.sidebar.expander(_integrity_title, expanded=bool(_integrity_warnings)):
-        if not _integrity_warnings and not _integrity_notes:
-            st.markdown(
-                '<span style="color:#00d4aa;">✅ No issues detected — holdings match trade history.</span>',
-                unsafe_allow_html=True,
-            )
-        else:
-            for iss in _integrity_warnings:
-                st.markdown(
-                    f'<div style="color:#ff6b35; font-size:12px; margin-bottom:6px;">'
-                    f'⚠️ <b>{iss["ticker"]}</b> — {iss["type"].replace("_", " ")}<br>'
-                    f'<span style="color:#ccc;">expected {iss["expected"]}, found {iss["found"]}</span></div>',
-                    unsafe_allow_html=True,
-                )
-            for iss in _integrity_notes:
-                st.markdown(
-                    f'<div style="color:#888; font-size:12px; margin-bottom:6px;">'
-                    f'ℹ️ <b>{iss["ticker"]}</b> — {iss["found"]} (likely pre-dates the Trade Journal)</div>',
-                    unsafe_allow_html=True,
-                )
-
-    # ── Backup & Restore ──
-    with st.sidebar.expander("🛟 Backup & Restore", expanded=False):
-        snapshots = list_snapshots()
-        if not snapshots:
-            st.caption("No snapshots yet — one is written automatically on every save.")
-        else:
-            def _snap_label(i, _snaps=snapshots):
-                s = _snaps[i]
-                try:
-                    ts = datetime.fromisoformat(s["timestamp"]).strftime("%Y-%m-%d %H:%M")
-                except Exception:
-                    ts = s["timestamp"]
-                return f'{ts} · {s["trigger"]} · {s["holdings_count"]} holdings · {s["trades_count"]} trades'
-
-            sel_idx = st.selectbox(
-                "Snapshot", list(range(len(snapshots))),
-                format_func=_snap_label, key="snap_select",
-            )
-            selected = snapshots[sel_idx]
-
-            if st.button("👁 Preview", key="snap_preview_btn"):
-                try:
-                    snap_data = json.loads(selected["json_blob"])
-                except Exception:
-                    snap_data = None
-                if snap_data is None:
-                    st.error("Could not parse this snapshot's data.")
-                else:
-                    _diff = diff_snapshot(portfolio, snap_data)
-                    st.markdown("**Preview — changes if restored (nothing changed yet):**")
-                    st.write(f"➕ Holdings added: {', '.join(_diff['added']) or '—'}")
-                    st.write(f"➖ Holdings removed: {', '.join(_diff['removed']) or '—'}")
-                    st.write(f"✏️ Holdings changed (qty/avg cost): {', '.join(_diff['changed']) or '—'}")
-                    _tdiff = _diff['trade_count_snapshot'] - _diff['trade_count_now']
-                    _tsign = '+' if _tdiff >= 0 else ''
-                    st.write(
-                        f"📒 Trade count: {_diff['trade_count_now']} → "
-                        f"{_diff['trade_count_snapshot']} ({_tsign}{_tdiff})"
-                    )
-
-            st.markdown("---")
-            restore_confirm = st.checkbox(
-                "I understand this overwrites current data", key="snap_restore_confirm"
-            )
-            if st.button("♻️ Restore this snapshot", key="snap_restore_btn", disabled=not restore_confirm):
-                try:
-                    snap_data = json.loads(selected["json_blob"])
-                except Exception:
-                    snap_data = None
-                if snap_data is None:
-                    st.error("Could not parse this snapshot's data — restore aborted.")
-                else:
-                    # Snapshot the current state first so this restore itself
-                    # can be undone, then write the selected snapshot back.
-                    _current = load_portfolio()
-                    write_snapshot(_current, "pre_restore")
-                    restored = {
-                        "holdings":           snap_data.get("holdings", []),
-                        "trades":             snap_data.get("trades", []),
-                        "usd_cad_rate":       snap_data.get("usd_cad_rate", 1.38),
-                        "realized_pnl_total": snap_data.get("realized_pnl_total", 0) or 0,
-                    }
-                    save_portfolio(restored, "restore")
-                    list_snapshots.clear()
-                    st.session_state.clear()
-                    st.cache_data.clear()
-                    st.rerun()
 
     _updated_tickers = [h["ticker"].upper() for h in updated_holdings]
     if len(updated_holdings) != len(portfolio["holdings"]) or \
@@ -4478,7 +4124,7 @@ def main():
                 if st.button("🗑", key=f"del_{t['id'][:8]}", help="Delete this trade"):
                     fresh = load_portfolio()
                     fresh["trades"] = [x for x in fresh["trades"] if x["id"] != t["id"]]
-                    save_portfolio(fresh, "delete_trade")
+                    save_portfolio(fresh)
                     st.success("✅ Trade deleted")
                     # Update session cache immediately so UI reflects change without GSheet re-read
                     st.session_state["portfolio_cache"] = fresh
