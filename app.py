@@ -455,6 +455,22 @@ def load_from_gsheet() -> dict | None:
     return data
 
 
+TYPE_ORDER = {"stock": 0, "etf": 1, "crypto": 2, "cash": 3}
+
+
+def sort_holdings(holdings: list) -> list:
+    """Group holdings by asset type (stock > etf > crypto > cash).
+    Within a group, sort by value_usd descending when available;
+    otherwise the existing order is kept (stable sort)."""
+    return sorted(
+        holdings,
+        key=lambda h: (
+            TYPE_ORDER.get(h.get("type"), 2),
+            -(h["value_usd"] or 0) if h.get("value_usd") is not None else 0,
+        ),
+    )
+
+
 def load_portfolio() -> dict:
     """
     Cloud: reads from GSheet ONCE per session, caches in session_state.
@@ -469,7 +485,9 @@ def load_portfolio() -> dict:
         is_cloud = False
 
     if not is_cloud:
-        return _load_and_fix_local()
+        local_only = _load_and_fix_local()
+        local_only["holdings"] = sort_holdings(local_only.get("holdings", []))
+        return local_only
 
     # Cloud: use session_state cache to avoid repeated GSheet reads
     # Only force-reload if explicitly requested (after save operations)
@@ -487,6 +505,7 @@ def load_portfolio() -> dict:
     gsheet_data = load_from_gsheet()
 
     if gsheet_data is not None and gsheet_data.get("holdings"):
+        gsheet_data["holdings"] = sort_holdings(gsheet_data["holdings"])
         st.session_state["portfolio_cache"] = gsheet_data
         st.session_state["_cache_time"] = time.time()
         # Cache to local JSON as backup
@@ -499,6 +518,7 @@ def load_portfolio() -> dict:
 
     # GSheet empty or failed — use local JSON and push to GSheet
     local_data = _load_and_fix_local()
+    local_data["holdings"] = sort_holdings(local_data.get("holdings", []))
     save_portfolio(local_data)
     st.session_state["portfolio_cache"] = local_data
     return local_data
@@ -2591,6 +2611,7 @@ def sidebar_editor(portfolio, prices):
                 st.success(f"✅ {new_asset} added!")
                 st.rerun()
 
+    portfolio["holdings"] = sort_holdings(updated_holdings)
     return portfolio
 
 
