@@ -460,13 +460,13 @@ TYPE_ORDER = {"stock": 0, "etf": 1, "crypto": 2, "cash": 3}
 
 def sort_holdings(holdings: list) -> list:
     """Group holdings by asset type (stock > etf > crypto > cash).
-    Within a group, sort by value_usd descending when available;
+    Within a group, sort by qty * acb_usd descending when available;
     otherwise the existing order is kept (stable sort)."""
     return sorted(
         holdings,
         key=lambda h: (
             TYPE_ORDER.get(h.get("type"), 2),
-            -(h["value_usd"] or 0) if h.get("value_usd") is not None else 0,
+            -(float(h.get("qty") or 0) * float(h.get("acb_usd") or 0)),
         ),
     )
 
@@ -497,6 +497,9 @@ def load_portfolio() -> dict:
         # Check if cache is stale (older than 5 minutes)
         cache_time = st.session_state.get("_cache_time", 0)
         if time.time() - cache_time < 300:  # 5 minutes
+            st.session_state["portfolio_cache"]["holdings"] = sort_holdings(
+                st.session_state["portfolio_cache"].get("holdings", [])
+            )
             return st.session_state["portfolio_cache"]
         # Cache stale — force reload
         force_reload = True
@@ -960,14 +963,6 @@ def build_holdings_df(holdings, prices, usdcad):
 
     df["alert"] = df.apply(alert, axis=1)
     df["total_usd"] = total_usd
-
-    # Fixed custom order
-    _custom_order = ["NVDA", "MSFT", "IBIT", "ETHA", "GLD", "SOL", "LINK",
-                     "ONDO", "WLD", "ENA", "ROSE", "PENGU", "CASH"]
-    df["_sort"] = df["ticker"].apply(
-        lambda x: _custom_order.index(x.upper()) if x.upper() in _custom_order else 99
-    )
-    df = df.sort_values("_sort").drop(columns=["_sort"]).reset_index(drop=True)
 
     return df, total_usd
 
@@ -3587,6 +3582,7 @@ def main():
     if "portfolio_cache" not in st.session_state:
         st.session_state["_gsheet_reload"] = True
     portfolio = load_portfolio()
+    portfolio["holdings"] = sort_holdings(portfolio["holdings"])
 
     # ── Header ──
     _btc_svg = '<svg width="36" height="36" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle;margin-right:10px;flex-shrink:0;"><circle cx="16" cy="16" r="16" fill="#f7931a"/><path d="M22.1 14.3c.3-2-1.2-3.1-3.3-3.8l.7-2.7-1.6-.4-.6 2.6-1.3-.3.6-2.6-1.6-.4-.7 2.7-1-.3v-.1l-2.2-.5-.4 1.7s1.2.3 1.2.3c.6.2.8.6.7 1l-.7 2.9v.1L11 17.9c-.1.3-.4.8-1.1.6 0 0-1.2-.3-1.2-.3l-.8 1.8 2.1.5 1.1.3-.7 2.7 1.6.4.7-2.7 1.3.3-.7 2.7 1.6.4.7-2.7c2.7.5 4.8.3 5.6-2.1.7-2-.1-3.1-1.4-3.8.9-.3 1.7-.9 1.9-2.2zm-3.4 4.7c-.5 2-3.8.9-4.9.7l.9-3.4c1.1.3 4.5.8 4 2.7zm.5-4.7c-.5 1.8-3.3.9-4.2.7l.8-3.1c.9.2 3.8.6 3.4 2.4z" fill="white"/></svg>'
