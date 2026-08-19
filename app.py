@@ -3972,13 +3972,17 @@ def main():
         with fc3:
             filter_n = st.selectbox("Show last", [10, 25, 50, "All"], key="tj_f_n")
 
+        # `filtered` = Asset/Action filters only, NOT limited by "Show last" —
+        # this is the set the summary totals are computed from.
         filtered = sorted(trades, key=lambda x: x["date"], reverse=True)
         if filter_ticker != "All":
             filtered = [t for t in filtered if t["ticker"] == filter_ticker]
         if filter_action != "All":
             filtered = [t for t in filtered if t["action"] == filter_action]
-        if filter_n != "All":
-            filtered = filtered[:filter_n]
+
+        # `journal_rows` = filtered, then paginated by "Show last" — the table
+        # only renders these rows. Pagination must never change the totals.
+        journal_rows = filtered if filter_n == "All" else filtered[:filter_n]
 
         # ── Table HTML ──
         EMOTION_MAP = {
@@ -4112,7 +4116,7 @@ def main():
         with c_spacer:
             st.markdown("")
 
-        for idx, t in enumerate(filtered):
+        for idx, t in enumerate(journal_rows):
             c_row, c_del = st.columns([18, 1])
             with c_row:
                 st.markdown(_row_html(t, idx, prices), unsafe_allow_html=True)
@@ -4126,24 +4130,49 @@ def main():
                     st.session_state["portfolio_cache"] = fresh
                     st.rerun()
 
-        # ── Filtered total realized P&L (SELL rows only, skips missing realized_pnl) ──
-        _filtered_sell_pnls = [
+        # ── Summary totals ──
+        # Computed from `filtered` (Asset/Action filters only) so the "Show
+        # last" pagination control never changes them — it only limits what's
+        # rendered in the table above.
+        def _summary_line(label, pnls):
+            n = len(pnls)
+            if n == 0:
+                return f'{label}: <span style="color:#666;">—</span>'
+            total = sum(pnls)
+            color = "#00d4aa" if total >= 0 else "#ff6b35"  # same as the P&L column
+            sign  = "+" if total >= 0 else "-"
+            plural = "trade" if n == 1 else "trades"
+            return (
+                f'{label}: <span style="color:{color}; font-weight:700;">{sign}${abs(total):,.2f}</span> '
+                f'<span style="color:#888; font-size:11px;">(from {n} {plural})</span>'
+            )
+
+        _realized_pnls = [
             t["realized_pnl"] for t in filtered
             if t["action"] == "SELL" and t.get("realized_pnl") is not None
         ]
-        if _filtered_sell_pnls:
-            _total_realized = sum(_filtered_sell_pnls)
-            _tr_color = "#00d4aa" if _total_realized >= 0 else "#ff6b35"
-            _tr_sign  = "+" if _total_realized >= 0 else "-"
-            st.markdown(
-                '<div style="text-align:right; padding:10px 12px; margin-top:-1px; '
-                'font-family:\'IBM Plex Mono\',monospace; font-size:12px; color:#888; '
-                'border:1px solid #e0e0e0; border-top:none;">'
-                f'Total realized P&amp;L (SELL, filtered): '
-                f'<span style="color:{_tr_color}; font-weight:700;">{_tr_sign}${abs(_total_realized):,.2f}</span>'
-                '</div>',
-                unsafe_allow_html=True,
-            )
+
+        _held_tickers = {h["ticker"].upper() for h in portfolio.get("holdings", [])}
+        _unrealized_pnls = []
+        for t in filtered:
+            if t["action"] != "BUY":
+                continue
+            if str(t.get("ticker", "")).upper() not in _held_tickers:
+                continue  # fully sold / not currently held -> no open position
+            _pnl_usd, _ = _trade_pnl(t, prices)
+            if _pnl_usd is None:
+                continue  # current_price unavailable, or price_usd 0/missing
+            _unrealized_pnls.append(_pnl_usd)
+
+        st.markdown(
+            '<div style="text-align:right; padding:10px 12px; margin-top:-1px; '
+            'font-family:\'IBM Plex Mono\',monospace; font-size:12px; color:#888; '
+            'border:1px solid #e0e0e0; border-top:none; line-height:2;">'
+            + _summary_line("Total realized P&amp;L (SELL)", _realized_pnls) + '<br>'
+            + _summary_line("Total unrealized P&amp;L (BUY)", _unrealized_pnls) +
+            '</div>',
+            unsafe_allow_html=True,
+        )
 
         # ── Insights ──
         sell_trades_full = [t for t in trades if t["action"] == "SELL" and t["realized_pnl"] is not None]
