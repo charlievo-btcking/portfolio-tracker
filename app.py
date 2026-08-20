@@ -3370,10 +3370,7 @@ def fetch_all_ath() -> dict:
 @st.cache_data(ttl=3600)
 def fetch_etf_netflow() -> dict:
     """
-    Scrape daily ETF netflow from Farside Investors (plain HTML, no bot
-    protection) for BTC/ETH/SOL, plus LINK from SoSoValue's public
-    dashboard page (Farside has no LINK page). LINK is fetched in its own
-    independent try/except below — if it fails, BTC/ETH/SOL are unaffected.
+    Scrape daily ETF netflow from Farside Investors (plain HTML, no bot protection).
     Returns dict: {cg_id: netflow_float_millions_or_none}
     """
     import re
@@ -3383,7 +3380,7 @@ def fetch_etf_netflow() -> dict:
         "ethereum": "https://farside.co.uk/ethereum-etf-flow-all-data/",
         "solana":   "https://farside.co.uk/sol/",
     }
-    result = {"chainlink": None}  # overwritten below if the SoSoValue fetch succeeds
+    result = {"chainlink": None}  # no page yet — Farside doesn't cover LINK
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -3451,48 +3448,6 @@ def fetch_etf_netflow() -> dict:
             result[cg_id] = None
 
         time.sleep(0.8)
-
-    # LINK — Farside doesn't publish a Chainlink page. SoSoValue's public
-    # dashboard is a Next.js SSR page that embeds the daily flow history as
-    # JSON in a `__NEXT_DATA__` script tag, readable with a plain GET (their
-    # official API needs a paid/approved key; this page does not). Verified
-    # manually: a browser-header GET returns 200 with real current data.
-    # Independent of the Farside loop above — any failure here only clears
-    # LINK, BTC/ETH/SOL are untouched either way.
-    try:
-        resp = requests.get(
-            "https://sosovalue.com/assets/etf/us-link-spot",
-            headers=headers, timeout=12,
-        )
-        if resp.status_code != 200:
-            print(f"[fetch_etf_netflow/LINK] non-200 status: {resp.status_code}")
-        else:
-            m = re.search(
-                r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',
-                resp.text, re.DOTALL,
-            )
-            if m is None:
-                print("[fetch_etf_netflow/LINK] __NEXT_DATA__ script tag not found in response HTML")
-            else:
-                next_data = json.loads(m.group(1))
-                history = (
-                    next_data.get("props", {})
-                             .get("pageProps", {})
-                             .get("historyData", {})
-                             .get("list", [])
-                )
-                if not history:
-                    print("[fetch_etf_netflow/LINK] historyData.list is empty")
-                else:
-                    latest_inflow = history[0].get("totalNetInflow")
-                    if latest_inflow is None:
-                        print(f"[fetch_etf_netflow/LINK] totalNetInflow missing on latest row: {history[0]}")
-                    else:
-                        result["chainlink"] = float(latest_inflow) / 1_000_000  # USD -> millions
-    except Exception as e:
-        # Never let this break BTC/ETH/SOL above — but log why, so a silent
-        # "—" on the LINK cell can actually be diagnosed from Cloud logs.
-        print(f"[fetch_etf_netflow/LINK] failed: {type(e).__name__}: {e}")
 
     return result
 
@@ -4630,7 +4585,7 @@ def main():
             st.caption(
                 f"📡 Funding/OI: Bitget + OKX · "
                 f"ATH/Vol: CoinGecko + yfinance · "
-                f"ETF Flow: Farside Investors (BTC/ETH/SOL) + SoSoValue (LINK) · "
+                f"ETF Flow: Farside Investors · "
                 f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
                 f"ETF Flow refreshes every 60 min"
             )
