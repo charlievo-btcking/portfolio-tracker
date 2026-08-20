@@ -38,42 +38,7 @@ html, body, [class*="css"] {
 
 .main { background: #0a0a0a; }
 
-/* Header */
-.dashboard-header {
-    background: linear-gradient(135deg, #1a1a1a 0%, #2a2a2a 100%);
-    border: 1px solid #f7931a;
-    border-radius: 16px;
-    padding: 28px 36px;
-    margin-bottom: 24px;
-}
-.dashboard-title {
-    font-family: 'IBM Plex Mono', monospace;
-    font-size: 26px;
-    font-weight: 600;
-    color: #f7931a;
-    letter-spacing: -0.5px;
-    margin: 0;
-}
-.dashboard-sub {
-    font-size: 13px;
-    color: #ffd700;
-    margin-top: 4px;
-    font-family: 'IBM Plex Mono', monospace;
-}
-
 /* Metric cards */
-.metric-row {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 12px;
-    margin-bottom: 24px;
-}
-@media (max-width: 768px) {
-    .metric-row {
-        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) !important;
-        gap: 8px !important;
-    }
-}
 .metric-card {
     background: #1a1a1a;
     border: 1px solid #333333;
@@ -108,8 +73,6 @@ html, body, [class*="css"] {
     color: #cccccc;
     margin-top: 2px;
 }
-.metric-gain-pos { color: #00d4aa; font-size: 13px; margin-top: 6px; }
-.metric-gain-neg { color: #ff6b35; font-size: 13px; margin-top: 6px; }
 
 /* Table styling */
 .holdings-table {
@@ -119,26 +82,6 @@ html, body, [class*="css"] {
     overflow: hidden;
 }
 
-/* Alert badges */
-.alert-red {
-    background: rgba(255,107,53,0.15);
-    color: #ff6b35;
-    border: 1px solid rgba(255,107,53,0.3);
-    padding: 3px 10px;
-    border-radius: 20px;
-    font-size: 11px;
-    font-family: 'IBM Plex Mono', monospace;
-    font-weight: 600;
-}
-.alert-green {
-    background: rgba(0,212,170,0.12);
-    color: #00d4aa;
-    border: 1px solid rgba(0,212,170,0.25);
-    padding: 3px 10px;
-    border-radius: 20px;
-    font-size: 11px;
-    font-family: 'IBM Plex Mono', monospace;
-}
 .update-time {
     font-family: 'IBM Plex Mono', monospace;
     font-size: 11px;
@@ -157,22 +100,6 @@ html, body, [class*="css"] {
     border-bottom: 1px solid #333333;
 }
 
-.rebal-card {
-    background: #1a1a1a;
-    border: 1px solid #333333;
-    border-radius: 12px;
-    padding: 20px;
-}
-.rebal-action-buy {
-    color: #00d4aa;
-    font-family: 'IBM Plex Mono', monospace;
-    font-weight: 600;
-}
-.rebal-action-sell {
-    color: #ff6b35;
-    font-family: 'IBM Plex Mono', monospace;
-    font-weight: 600;
-}
 .stButton > button {
     background: linear-gradient(135deg, #2a2a2a, #1a1a1a);
     color: #f7931a;
@@ -981,19 +908,6 @@ def build_holdings_df(holdings, prices, usdcad):
     return df, total_usd
 
 # ─── Charts ───────────────────────────────────────────────────────────────────
-CHART_COLORS = [
-    "#f7931a",  # Bitcoin orange - MSFT
-    "#00d4aa",  # Teal - NVDA
-    "#4a9eff",  # Blue - IBIT
-    "#ffd700",  # Gold - ETHA
-    "#ab47bc",  # Purple - LINK
-    "#26c6da",  # Cyan - SOL
-    "#ff7043",  # Orange - ENA
-    "#66bb6a",  # Green - WLD
-    "#ef5350",  # Red - ONDO
-    "#78909c",  # Grey - CASH
-]
-
 def pie_chart(df):
     df_sorted = df.sort_values("value_usd", ascending=False).reset_index(drop=True)
     total = df_sorted["value_usd"].sum()
