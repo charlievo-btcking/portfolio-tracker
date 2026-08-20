@@ -1303,7 +1303,7 @@ def recovery_road_chart(df):
     # bottom — one continuous ranking straddling 0%.
     df_plot = df_plot.sort_values("chart_x", ascending=True)
 
-    bar_colors, bar_text, text_colors, hover_texts = [], [], [], []
+    bar_colors, hover_texts = [], []
     for _, row in df_plot.iterrows():
         x = row["chart_x"]
         if x > 0:  # still underwater — red/orange scale by severity
@@ -1312,16 +1312,12 @@ def recovery_road_chart(df):
             elif x < 200: c = "#e74c3c"
             else:         c = "#c0392b"
             bar_colors.append(c)
-            bar_text.append(f"+{x:.0f}%")
-            text_colors.append("#ffffff")
             hover_texts.append(
                 f"<b>{row['name']}</b><br>Need: +{x:.1f}% to break-even<br>"
                 f"AVG Price: ${row['acb_usd']:,.4f}<br>Current: ${row['price_usd']:,.4f}"
             )
         else:  # already profitable — mirrored to the left, green
             bar_colors.append("#00d4aa")
-            bar_text.append(f"✅ +{-x:.1f}%")
-            text_colors.append("#00d4aa")
             hover_texts.append(
                 f"<b>{row['name']}</b><br>Already profitable ✅ (+{-x:.1f}%)<br>"
                 f"AVG Price: ${row['acb_usd']:,.4f}<br>Current: ${row['price_usd']:,.4f}"
@@ -1333,13 +1329,33 @@ def recovery_road_chart(df):
         x=df_plot["chart_x"],
         orientation="h",
         marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
-        text=bar_text,
-        textposition="auto",
-        insidetextanchor="middle",
-        textfont=dict(size=10, family="IBM Plex Mono", color=text_colors),
         hovertext=hover_texts,
         hoverinfo="text",
     ))
+
+    # Labels drawn as explicit annotations pinned just past each bar's tip,
+    # instead of bar-native text with textposition="auto". With losses
+    # running up to +900%+ and the only profit at +46%, most bars (both the
+    # small losers and the profit bar) end up as thin slivers on this scale
+    # — "auto" text was getting squeezed/overlapped in that thin space
+    # instead of reliably rendering outside it. Annotations always render
+    # in full regardless of how short the bar is.
+    for _, row in df_plot.iterrows():
+        x = row["chart_x"]
+        if x > 0:
+            fig.add_annotation(
+                x=x, y=row["name"], xref="x", yref="y",
+                text=f"+{x:.0f}%", showarrow=False,
+                font=dict(size=10, family="IBM Plex Mono", color="#555555"),
+                xanchor="left", yanchor="middle", xshift=6,
+            )
+        else:
+            fig.add_annotation(
+                x=x, y=row["name"], xref="x", yref="y",
+                text=f"✅ +{-x:.1f}%", showarrow=False,
+                font=dict(size=10, family="IBM Plex Mono", color="#00d4aa"),
+                xanchor="right", yanchor="middle", xshift=-6,
+            )
 
     # Mirrored milestone gridlines — same magnitudes on both sides of 0%.
     is_loss   = df_plot["chart_x"] > 0
@@ -1364,7 +1380,10 @@ def recovery_road_chart(df):
                 annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
             )
 
-    left_range  = -(max_profit_mag * 1.2) if max_profit_mag > 0 else 0
+    # Extra flat padding (not just proportional) so the annotation label
+    # text always has room to render past the bar tip without crowding the
+    # axis edge, even when max_profit_mag itself is small.
+    left_range  = -(max_profit_mag * 1.2 + 15) if max_profit_mag > 0 else 0
     right_range = (max_recovery * 1.08) if max_recovery > 0 else 10
 
     fig.update_layout(
