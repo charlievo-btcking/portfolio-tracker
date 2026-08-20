@@ -3122,10 +3122,15 @@ def generate_fundamentals_table(fund: dict, holding_tickers: set = None, mag8_ti
 # ─── Crypto Health Monitor ────────────────────────────────────────────────────
 # Holdings → underlying crypto mapping
 HEALTH_MONITOR_MAP = {
-    "IBIT": {"display": "BTC",  "coingecko_id": "bitcoin",   "binance_symbol": "BTCUSDT",  "sosovalue_index": "us-btc-spot"},
-    "ETHA": {"display": "ETH",  "coingecko_id": "ethereum",  "binance_symbol": "ETHUSDT",  "sosovalue_index": "us-eth-spot"},
-    "SOL":  {"display": "SOL",  "coingecko_id": "solana",    "binance_symbol": "SOLUSDT",  "sosovalue_index": "us-sol-spot"},
-    "LINK": {"display": "LINK", "coingecko_id": "chainlink", "binance_symbol": "LINKUSDT", "sosovalue_index": "us-link-spot"},
+    # flow_scale: reference daily ETF-flow magnitude in USD millions, used to
+    # scale the netflow thresholds/formatting per asset instead of one
+    # BTC-sized absolute number for everyone (BTC flows run ~100M/day,
+    # LINK flows run ~1M/day — a fixed 100M threshold would never trigger
+    # for LINK).
+    "IBIT": {"display": "BTC",  "coingecko_id": "bitcoin",   "binance_symbol": "BTCUSDT",  "sosovalue_index": "us-btc-spot", "flow_scale": 100},
+    "ETHA": {"display": "ETH",  "coingecko_id": "ethereum",  "binance_symbol": "ETHUSDT",  "sosovalue_index": "us-eth-spot", "flow_scale": 50},
+    "SOL":  {"display": "SOL",  "coingecko_id": "solana",    "binance_symbol": "SOLUSDT",  "sosovalue_index": "us-sol-spot", "flow_scale": 10},
+    "LINK": {"display": "LINK", "coingecko_id": "chainlink", "binance_symbol": "LINKUSDT", "sosovalue_index": "us-link-spot", "flow_scale": 1},
 }
 
 
@@ -3365,7 +3370,10 @@ def fetch_all_ath() -> dict:
 @st.cache_data(ttl=3600)
 def fetch_etf_netflow() -> dict:
     """
-    Scrape daily ETF netflow from Farside Investors (plain HTML, no bot protection).
+    Scrape daily ETF netflow from Farside Investors (plain HTML, no bot
+    protection) for BTC/ETH/SOL, plus LINK from SoSoValue's public
+    dashboard page (Farside has no LINK page). LINK is fetched in its own
+    independent try/except below — if it fails, BTC/ETH/SOL are unaffected.
     Returns dict: {cg_id: netflow_float_millions_or_none}
     """
     import re
@@ -3375,7 +3383,7 @@ def fetch_etf_netflow() -> dict:
         "ethereum": "https://farside.co.uk/ethereum-etf-flow-all-data/",
         "solana":   "https://farside.co.uk/sol/",
     }
-    result = {"chainlink": None}  # no page yet
+    result = {"chainlink": None}  # overwritten below if the SoSoValue fetch succeeds
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -3443,6 +3451,38 @@ def fetch_etf_netflow() -> dict:
             result[cg_id] = None
 
         time.sleep(0.8)
+
+    # LINK — Farside doesn't publish a Chainlink page. SoSoValue's public
+    # dashboard is a Next.js SSR page that embeds the daily flow history as
+    # JSON in a `__NEXT_DATA__` script tag, readable with a plain GET (their
+    # official API needs a paid/approved key; this page does not). Verified
+    # manually: a browser-header GET returns 200 with real current data.
+    # Independent of the Farside loop above — any failure here only clears
+    # LINK, BTC/ETH/SOL are untouched either way.
+    try:
+        resp = requests.get(
+            "https://sosovalue.com/assets/etf/us-link-spot",
+            headers=headers, timeout=12,
+        )
+        if resp.status_code == 200:
+            m = re.search(
+                r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',
+                resp.text, re.DOTALL,
+            )
+            if m:
+                next_data = json.loads(m.group(1))
+                history = (
+                    next_data.get("props", {})
+                             .get("pageProps", {})
+                             .get("historyData", {})
+                             .get("list", [])
+                )
+                if history:
+                    latest_inflow = history[0].get("totalNetInflow")
+                    if latest_inflow is not None:
+                        result["chainlink"] = float(latest_inflow) / 1_000_000  # USD -> millions
+    except Exception:
+        pass  # leave result["chainlink"] as None — never let this break BTC/ETH/SOL above
 
     return result
 
@@ -3546,12 +3586,17 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         td_r    = f'style="{td_base} text-align:right;"'
         td_l    = f'style="{td_base} text-align:left; font-weight:600;"'
 
-        display  = d.get("display", holding_ticker)
-        fr       = d.get("funding_rate")
-        oi_chg   = d.get("oi_change")
-        etf_flow = d.get("etf_netflow")
-        ath      = d.get("ath_change")
-        vol      = d.get("vol_30d")
+        display    = d.get("display", holding_ticker)
+        fr         = d.get("funding_rate")
+        oi_chg     = d.get("oi_change")
+        etf_flow   = d.get("etf_netflow")
+        ath        = d.get("ath_change")
+        vol        = d.get("vol_30d")
+        # Reference daily flow magnitude for this asset (BTC=100 default),
+        # used to scale the ETF-netflow thresholds and decimal precision
+        # below instead of one BTC-sized absolute number for every asset.
+        flow_scale = HEALTH_MONITOR_MAP.get(holding_ticker.upper(), {}).get("flow_scale", 100)
+        flow_decimals = 2 if flow_scale < 10 else 1
 
         if fr is None and oi_chg is None:
             label = f'{display} <span title="Derivatives data unavailable in this region" style="cursor:help;">⚠️</span>'
@@ -3596,14 +3641,18 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         else:
             ls_html = NA
 
-        # ETF Netflow
+        # ETF Netflow — thresholds scaled to this asset's typical daily flow
+        # size (originally a flat 50M pivot calibrated for BTC's ~100M scale;
+        # 0.5x scale reproduces that exactly for BTC and scales down for
+        # smaller-flow assets like LINK).
         if etf_flow is not None:
-            if etf_flow > 50:     efg, ebg = "#007a5e", "#d4f5ee"
-            elif etf_flow > 0:    efg, ebg = "#007a5e", "#e8f9f4"
-            elif etf_flow > -50:  efg, ebg = "#8a6d00", "#fff8cc"
-            else:                 efg, ebg = "#cc3300", "#ffe0d4"
+            _flow_pivot = 0.5 * flow_scale
+            if etf_flow > _flow_pivot:     efg, ebg = "#007a5e", "#d4f5ee"
+            elif etf_flow > 0:             efg, ebg = "#007a5e", "#e8f9f4"
+            elif etf_flow > -_flow_pivot:  efg, ebg = "#8a6d00", "#fff8cc"
+            else:                          efg, ebg = "#cc3300", "#ffe0d4"
             sign = "+" if etf_flow >= 0 else ""
-            etf_html = _health_badge(f"{sign}{etf_flow:.1f}M", ebg, efg)
+            etf_html = _health_badge(f"{sign}{etf_flow:.{flow_decimals}f}M", ebg, efg)
         else:
             etf_html = NA
 
@@ -3659,14 +3708,19 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
                 score -= 1; reasons_bear.append("near ATH — limited upside")
 
         # --- Mid-term: ETF Netflow ---
+        # Strong/mild thresholds as multiples of flow_scale (100M / 20M were
+        # the original BTC-only numbers; BTC's scale of 100 reproduces them
+        # exactly, so this is a pure generalization, not a new calibration).
         if etf_flow is not None:
-            if etf_flow > 100:
-                score += 2; reasons_bull.append(f"strong ETF inflow +{etf_flow:.0f}M")
-            elif etf_flow > 20:
+            _flow_strong = 1.0 * flow_scale
+            _flow_mild   = 0.2 * flow_scale
+            if etf_flow > _flow_strong:
+                score += 2; reasons_bull.append(f"strong ETF inflow +{etf_flow:.{flow_decimals}f}M")
+            elif etf_flow > _flow_mild:
                 score += 1; reasons_bull.append("ETF inflows positive")
-            elif etf_flow < -100:
-                score -= 2; reasons_bear.append(f"heavy ETF outflow {etf_flow:.0f}M")
-            elif etf_flow < -20:
+            elif etf_flow < -_flow_strong:
+                score -= 2; reasons_bear.append(f"heavy ETF outflow {etf_flow:.{flow_decimals}f}M")
+            elif etf_flow < -_flow_mild:
                 score -= 1; reasons_bear.append("ETF outflows")
 
         # --- Short-term: Funding rate ---
@@ -4566,7 +4620,7 @@ def main():
             st.caption(
                 f"📡 Funding/OI: Bitget + OKX · "
                 f"ATH/Vol: CoinGecko + yfinance · "
-                f"ETF Flow: Farside Investors · "
+                f"ETF Flow: Farside Investors (BTC/ETH/SOL) + SoSoValue (LINK) · "
                 f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
                 f"ETF Flow refreshes every 60 min"
             )
