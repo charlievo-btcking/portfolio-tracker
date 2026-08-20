@@ -1332,9 +1332,6 @@ def recovery_road_chart(df):
             orientation="h",
             name="Profitable ✅",
             marker=dict(color="#00d4aa", opacity=0.3, line=dict(width=0)),
-            text=[f"✅ +{v:.1f}% profit" for v in df_profit["gain_pct"]],
-            textposition="outside",
-            textfont=dict(size=10, family="IBM Plex Mono", color="#00d4aa"),
             hovertemplate=(
                 "<b>%{y}</b><br>"
                 "Already profitable ✅<br>"
@@ -1344,6 +1341,20 @@ def recovery_road_chart(df):
             ),
             customdata=list(zip(df_profit["acb_usd"], df_profit["price_usd"])),
         ))
+        # Label drawn as an explicit annotation pinned to x=0 rather than the
+        # bar's own "outside" text — for a zero-length bar that positioning
+        # isn't reliably flush against the origin, which is what let the
+        # label drift right of x=0 (needs 0% to recover = belongs at the
+        # very left edge of this % axis).
+        for name, gain in zip(df_profit["name"], df_profit["gain_pct"]):
+            fig.add_annotation(
+                x=0, y=name, xref="x", yref="y",
+                text=f"✅ +{gain:.1f}% profit",
+                showarrow=False,
+                font=dict(size=10, family="IBM Plex Mono", color="#00d4aa"),
+                xanchor="left", yanchor="middle",
+                xshift=6,
+            )
 
     for milestone, label in [(50, "+50%"), (100, "+100%"), (200, "+200%"), (300, "+300%")]:
         max_recovery = df_loss["recovery_pct"].max() if not df_loss.empty else 0
