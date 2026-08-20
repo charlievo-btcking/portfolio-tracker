@@ -4399,9 +4399,15 @@ def main():
         with st.spinner("Loading fundamentals..."):
             cache_bust = datetime.now().strftime("%Y-%m-%d-%H-%M")
             fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
-        mag8_extra = [t for t in MAG8_TICKERS if t not in set(stock_tickers)]
-        num_rows = len(stock_tickers) + len(mag8_extra) + 2  # +2 header rows (no separator row anymore)
-        table_height = 36 + (num_rows * 38)
+        # Height scales with the actual row count so it never clips when
+        # tickers are added/removed later. Every row now carries at least
+        # one two-line cell (Market Cap; Rev Growth can add a second), so
+        # the per-row height has to fit two stacked badge lines, not one.
+        HEADER_HEIGHT = 44   # column title row + sub-label row
+        ROW_HEIGHT    = 56   # per-row: two-line cells (Market Cap / Rev Growth)
+        BOTTOM_BUFFER = 16   # cushion so the last row's border/padding never clips
+        num_rows = len(all_fund_tickers)
+        table_height = HEADER_HEIGHT + (num_rows * ROW_HEIGHT) + BOTTOM_BUFFER
         components.html(
             generate_fundamentals_table(fund_data, holding_tickers, MAG8_TICKERS),
             height=table_height,
