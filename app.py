@@ -1148,17 +1148,31 @@ def risk_position_sizing_chart(df):
 
     # Quadrant labels anchored to real data coordinates around (0, 1.0) —
     # not the chart's paper-space corners — so a label only sits near a
-    # bubble when that bubble genuinely qualifies for it. Clamped so the
-    # "overweight"/"profit" labels always stay on the correct side of the
-    # 1.0 / 0 thresholds even if no holding is anywhere near them yet.
+    # bubble when that bubble genuinely qualifies for it. The axis range is
+    # set explicitly (Plotly doesn't auto-pad for annotations), with a wide
+    # buffer beyond the actual data so a label always lands in genuinely
+    # empty margin space, never on top of the bubble/text cluster that
+    # happens to sit at the data's own min/max (e.g. several small,
+    # near-breakeven holdings can all cluster right at the extreme corner).
     x_min, x_max = df_has_target["gain_usd"].min(), df_has_target["gain_usd"].max()
     y_min, y_max = df_has_target["ratio"].min(), df_has_target["ratio"].max()
-    x_pad = max((x_max - x_min) * 0.05, 500)
-    y_pad = max((y_max - y_min) * 0.05, 0.03)
-    left_x   = min(x_min - x_pad, -x_pad)
-    right_x  = max(x_max + x_pad, x_pad)
-    top_y    = max(y_max + y_pad, 1.0 + y_pad)
-    bottom_y = min(y_min - y_pad, 1.0 - y_pad)
+    x_span = max(x_max - x_min, 1000)
+    y_span = max(y_max - y_min, 0.1)
+    x_buf = max(x_span * 0.35, 6000)
+    y_buf = max(y_span * 0.35, 0.08)
+
+    x_axis_min = min(x_min - x_buf, -x_buf)
+    x_axis_max = max(x_max + x_buf, x_buf)
+    y_axis_min = min(y_min - y_buf, 1.0 - y_buf - 0.1)
+    y_axis_max = max(y_max + y_buf, 1.0 + y_buf)
+
+    # Labels sit inside that buffer zone, close to the outer edge — i.e.
+    # strictly beyond where any real bubble can be (bubbles only ever fall
+    # within [x_min, x_max] / [y_min, y_max]).
+    left_x   = x_axis_min + x_buf * 0.05
+    right_x  = x_axis_max - x_buf * 0.05
+    top_y    = y_axis_max - y_buf * 0.1
+    bottom_y = y_axis_min + y_buf * 0.1
 
     fig.add_annotation(
         x=left_x, y=top_y, xref="x", yref="y",
@@ -1203,13 +1217,14 @@ def risk_position_sizing_chart(df):
         paper_bgcolor="#ffffff",
         plot_bgcolor="#fafafa",
         font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=60, b=70, l=70, r=30),
+        margin=dict(t=60, b=70, l=70, r=110),
         height=440,
         xaxis=dict(
             title="P&L (USD)",
             gridcolor="#eeeeee", color="#888888",
             tickprefix="$", tickformat=",.0f",
             zeroline=False,
+            range=[x_axis_min, x_axis_max],
         ),
         yaxis=dict(
             title="Actual % / Target % 3 (ratio)",
@@ -1217,6 +1232,7 @@ def risk_position_sizing_chart(df):
             tickformat=".1f",
             ticksuffix="x",
             zeroline=False,
+            range=[y_axis_min, y_axis_max],
         ),
         legend=dict(
             font=dict(size=11, color="#555555"),
