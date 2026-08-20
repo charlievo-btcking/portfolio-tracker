@@ -2779,10 +2779,20 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
         try:
             yf_obj = yf.Ticker(ticker)
 
-            # Try fast_info first (more reliable, less rate-limited)
+            # Try fast_info first (more reliable, less rate-limited) — also
+            # pulls market cap and the 24h change (last_price vs previous
+            # close) from this same call, no extra round trip.
+            market_cap = None
+            change_pct = None
             try:
                 fi = yf_obj.fast_info
-                current_price = float(fi.last_price or 0)
+                current_price  = float(fi.last_price or 0)
+                _prev_close    = float(fi.previous_close or 0)
+                _mcap          = fi.market_cap
+                if _mcap:
+                    market_cap = float(_mcap)
+                if current_price > 0 and _prev_close > 0:
+                    change_pct = (current_price / _prev_close - 1) * 100
             except Exception:
                 current_price = 0
 
@@ -2796,6 +2806,23 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
             if not info or len(info) < 5:
                 result[ticker] = {"_error": "empty info dict"}
                 continue
+
+            # Fall back to .info only for whichever piece fast_info couldn't provide
+            if market_cap is None:
+                _mcap_info = info.get("marketCap")
+                if _mcap_info:
+                    try:
+                        market_cap = float(_mcap_info)
+                    except (TypeError, ValueError):
+                        market_cap = None
+            if change_pct is None:
+                _prev_close_info = info.get("regularMarketPreviousClose") or info.get("previousClose")
+                _cur_price_info  = info.get("currentPrice") or info.get("regularMarketPrice")
+                if _cur_price_info and _prev_close_info:
+                    try:
+                        change_pct = (float(_cur_price_info) / float(_prev_close_info) - 1) * 100
+                    except (TypeError, ValueError, ZeroDivisionError):
+                        change_pct = None
 
             current_price = (info.get("currentPrice")
                              or info.get("regularMarketPrice")
@@ -2840,6 +2867,8 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
                 "de_ratio":    info.get("debtToEquity"),
                 "roe":         info.get("returnOnEquity"),
                 "upside":      upside,
+                "market_cap":  market_cap,
+                "change_pct":  change_pct,
             }
         except Exception as e:
             result[ticker] = {"_error": str(e)[:100]}
@@ -2920,6 +2949,7 @@ def generate_fundamentals_table(fund: dict, holding_tickers: set = None, mag8_ti
     mag8_tickers    = mag8_tickers or []
     headers = [
         ("Asset",          ""),
+        ("Market Cap",     "Valuation · 24h"),
         ("P/E",            "Price / Earnings"),
         ("Fwd P/E",        "Next year est."),
         ("vs Industry",    "Sector avg"),
@@ -2949,23 +2979,24 @@ def generate_fundamentals_table(fund: dict, holding_tickers: set = None, mag8_ti
     html += '</tr>\n</thead>\n<tbody>\n'
 
     NA_SPAN = '<span style="color:#bbbbbb;">—</span>'
-    SEPARATOR = (
-        '<tr><td colspan="11" style="padding:4px 12px; background:#f0f0f0; '
-        'font-family:\'IBM Plex Mono\',monospace; font-size:10px; color:#999999; '
-        'font-style:italic; border-top:2px solid #e0e0e0;">'
-        'Magnificent 8 benchmark</td></tr>\n'
-    )
 
-    holding_rows = [(t, d) for t, d in fund.items() if t.upper() not in mag8_tickers]
-    mag8_rows    = [(t, d) for t, d in fund.items() if t.upper() in mag8_tickers]
-    all_rows     = holding_rows + ([(None, None)] if mag8_rows else []) + mag8_rows
+    # One continuous table: held tickers first, then the rest of the fixed
+    # MAG8_TICKERS benchmark set — each group sorted by market cap
+    # descending, with missing-market-cap tickers pushed to the bottom of
+    # their group instead of being dropped (never filtered out entirely).
+    def _mcap_sort_key(item):
+        _, d = item
+        mc = _safe_num((d or {}).get("market_cap"))
+        return (0 if mc is not None else 1, -(mc or 0))
+
+    held_rows      = [(t, d) for t, d in fund.items() if t.upper() in holding_tickers]
+    remaining_rows = [(t, d) for t, d in fund.items() if t.upper() not in holding_tickers]
+    held_rows.sort(key=_mcap_sort_key)
+    remaining_rows.sort(key=_mcap_sort_key)
+    all_rows = held_rows + remaining_rows
 
     idx = 0
     for ticker, d in all_rows:
-        if ticker is None:
-            html += SEPARATOR
-            continue
-
         is_holding = ticker.upper() in holding_tickers
         is_mag8    = ticker.upper() in mag8_tickers
         row_bg  = "#fafafa" if is_mag8 and not is_holding else ("#ffffff" if idx % 2 == 0 else "#f9f9f9")
@@ -2996,6 +3027,24 @@ def generate_fundamentals_table(fund: dict, holding_tickers: set = None, mag8_ti
         de          = _safe_num(d.get("de_ratio"))
         roe         = _safe_num(d.get("roe"))
         upside      = _safe_num(d.get("upside"))
+        mcap        = _safe_num(d.get("market_cap"))
+        chg         = _safe_num(d.get("change_pct"))
+
+        # Two-line cell, same structure/badge styling as Rev Growth below:
+        # line 1 = market cap (neutral), line 2 = 24h change (green/red).
+        if mcap is None:
+            mcap_html = NA_SPAN
+        else:
+            mcap_str = f"${mcap/1e12:.2f}T" if mcap >= 1e12 else f"${mcap/1e9:.1f}B"
+            mcap_parts = [f'<span style="color:#1a1a1a;">{mcap_str}</span>']
+            if chg is None:
+                mcap_parts.append(NA_SPAN)
+            else:
+                s      = "+" if chg >= 0 else ""
+                arrow  = "↑" if chg >= 0 else "↓"
+                bg, fg = ("#d4f5ee", "#007a5e") if chg >= 0 else ("#ffe0d4", "#cc3300")
+                mcap_parts.append(_badge(f"{arrow} {s}{chg:.2f}%", bg, fg))
+            mcap_html = '<br>'.join(mcap_parts)
 
         # P/E-style ratios: a negative value (from negative earnings/growth)
         # is never color-rated as a bargain — see _pe_like_cell().
@@ -3045,6 +3094,7 @@ def generate_fundamentals_table(fund: dict, holding_tickers: set = None, mag8_ti
 
         html += (f'<tr>'
                  f'<td {td_l}>{asset_label}</td>'
+                 f'<td {td_r}>{mcap_html}</td>'
                  f'<td {td_r}>{pe_html}</td>'
                  f'<td {td_r}>{fwdpe_html}</td>'
                  f'<td {td_wide}>{vsind_html}</td>'
@@ -4350,7 +4400,7 @@ def main():
             cache_bust = datetime.now().strftime("%Y-%m-%d-%H-%M")
             fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
         mag8_extra = [t for t in MAG8_TICKERS if t not in set(stock_tickers)]
-        num_rows = len(stock_tickers) + len(mag8_extra) + 3
+        num_rows = len(stock_tickers) + len(mag8_extra) + 2  # +2 header rows (no separator row anymore)
         table_height = 36 + (num_rows * 38)
         components.html(
             generate_fundamentals_table(fund_data, holding_tickers, MAG8_TICKERS),
