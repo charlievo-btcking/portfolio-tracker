@@ -1586,8 +1586,12 @@ def risk_reward_chart(df, vol_data: dict = None):
     # so a label only sits over a point when that point genuinely qualifies.
     x_min, x_max = df_plot["vol_30d"].min(), df_plot["vol_30d"].max()
     y_min, y_max = df_plot["gain_pct"].min(), df_plot["gain_pct"].max()
-    x_pad = max((x_max - x_min) * 0.03, 1)
-    y_pad = max((y_max - y_min) * 0.03, 2)
+    # Generous padding (was 3%) so the labels sit out at the chart's actual
+    # corners rather than hugging the data — safe to push them out this far
+    # because the median-vol / 0%-return divider lines (not label position)
+    # are what actually determines which quadrant a bubble belongs to.
+    x_pad = max((x_max - x_min) * 0.25, 3)
+    y_pad = max((y_max - y_min) * 0.25, 8)
     left_x   = x_min - x_pad
     right_x  = x_max + x_pad
     top_y    = max(y_max + y_pad, y_pad)     # always stays on the >0% side
@@ -1615,7 +1619,7 @@ def risk_reward_chart(df, vol_data: dict = None):
         showarrow=False,
         font=dict(size=10, color="#555555", family="IBM Plex Mono"),
         xanchor="left", yanchor="bottom",
-        bgcolor="rgba(240,240,240,0.7)", borderpad=4,
+        bgcolor="rgba(210,210,215,0.9)", borderpad=4,
     )
     fig.add_annotation(
         x=right_x, y=bottom_y, xref="x", yref="y",
