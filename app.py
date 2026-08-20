@@ -3894,14 +3894,14 @@ def main():
         p_pos   = pnl_7d_usd >= 0
         p_sign  = "+" if p_pos else ""
         p_arr   = "▲" if p_pos else "▼"
-        p_color = "#00d4aa" if p_pos else "#ff6b35"  # same green/orange rule as the other cards
+        p_change_color = "#00d4aa" if p_pos else "#ff6b35"  # same green/orange rule as the other cards
         st.markdown(_card(
             bg     = "linear-gradient(135deg,#1e1a2e 0%,#251e3a 50%,#2d1f4a 100%)",
             border = "#ab47bc", accent = "#ab47bc",
             body_html = f'<div class="metric-label" style="color:#ab47bc;">7-Day P&amp;L (USD)</div>'
                         f'<div class="metric-value-usd">{p_sign}${pnl_7d_usd:,.0f}</div>'
-                        f'<div class="metric-value-cad" style="color:{p_color};">CA${p_sign}{pnl_7d_usd * usdcad:,.0f}</div>'
-                        f'<div style="{CARD_SUB} color:{p_color};font-size:14px;font-weight:600;">{p_arr} {p_sign}{pnl_7d_pct:.1f}%</div>'
+                        f'<div class="metric-value-cad" style="color:#ce93d8;">CA${p_sign}{pnl_7d_usd * usdcad:,.0f}</div>'
+                        f'<div style="{CARD_SUB} color:{p_change_color};font-size:14px;font-weight:600;">{p_arr} {p_sign}{pnl_7d_pct:.1f}%</div>'
                         f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:10px;color:#555;margin-top:4px;">{pnl_7d_coverage}</div>'
         ), unsafe_allow_html=True)
 
