@@ -1075,9 +1075,29 @@ def risk_position_sizing_chart(df):
     df_has_target["ratio"] = (df_has_target["alloc_pct"] / df_has_target["target_pct_3"]).round(3)
 
     max_val = df_has_target["value_usd"].max()
-    bubble_sizes = (df_has_target["value_usd"] / max_val * 55 + 12).tolist()
+
+    # Sort by X so index-adjacent points are also X-adjacent, then stagger
+    # the name label above/below for any two points close enough on the
+    # P&L axis that "top center" for both would overlap (e.g. two
+    # near-breakeven holdings sitting right on top of each other in $).
+    # Everything derived from df_has_target below must come AFTER this sort
+    # so colors/sizes/labels stay aligned with the reordered rows.
+    df_has_target = df_has_target.sort_values("gain_usd").reset_index(drop=True)
 
     colors = ["#00d4aa" if g >= 0 else "#ff6b35" for g in df_has_target["gain_pct"]]
+    bubble_sizes = (df_has_target["value_usd"] / max_val * 55 + 12).tolist()
+    xs = df_has_target["gain_usd"].tolist()
+    crowd_x_span = (max(xs) - min(xs)) if len(xs) > 1 else 1
+    crowd_threshold = max(crowd_x_span * 0.03, 1)
+    textpositions = []
+    for i, x in enumerate(xs):
+        is_crowded = (
+            (i > 0 and abs(x - xs[i - 1]) < crowd_threshold) or
+            (i < len(xs) - 1 and abs(xs[i + 1] - x) < crowd_threshold)
+        )
+        textpositions.append(
+            ("bottom center" if i % 2 == 0 else "top center") if is_crowded else "top center"
+        )
 
     fig = go.Figure()
 
@@ -1091,7 +1111,7 @@ def risk_position_sizing_chart(df):
         mode="markers+text",
         name="Holdings",
         text=df_has_target["name"],
-        textposition="top center",
+        textposition=textpositions,
         textfont=dict(size=11, family="IBM Plex Mono", color="#333333"),
         marker=dict(
             size=bubble_sizes,
