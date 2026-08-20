@@ -1057,7 +1057,7 @@ def waterfall_pnl_chart(df):
 def risk_position_sizing_chart(df):
     """
     Risk-Adjusted Position Sizing chart.
-    X = |P&L USD| (dollar exposure)
+    X = P&L USD, signed (loss left, profit right — matches bubble color)
     Y = Actual% / Target3% ratio (allocation vs conviction)
     Bubble size = Value USD
     Color = gain_pct (red = loss, green = profit)
@@ -1073,7 +1073,6 @@ def risk_position_sizing_chart(df):
         return None
 
     df_has_target["ratio"] = (df_has_target["alloc_pct"] / df_has_target["target_pct_3"]).round(3)
-    df_has_target["abs_pnl"] = df_has_target["gain_usd"].abs()
 
     max_val = df_has_target["value_usd"].max()
     bubble_sizes = (df_has_target["value_usd"] / max_val * 55 + 12).tolist()
@@ -1082,8 +1081,12 @@ def risk_position_sizing_chart(df):
 
     fig = go.Figure()
 
+    # X uses SIGNED gain_usd (was |gain_usd|) so loss sits left / profit
+    # sits right, matching bubble color — the old unsigned version put big
+    # winners and big losers on the same (right) side, so a quadrant label
+    # that assumed "right = loss" could misfire on a large winner.
     fig.add_trace(go.Scatter(
-        x=df_has_target["abs_pnl"],
+        x=df_has_target["gain_usd"],
         y=df_has_target["ratio"],
         mode="markers+text",
         name="Holdings",
@@ -1115,9 +1118,8 @@ def risk_position_sizing_chart(df):
     ))
 
     if not df_no_target.empty:
-        df_no_target["abs_pnl"] = df_no_target["gain_usd"].abs()
         fig.add_trace(go.Scatter(
-            x=df_no_target["abs_pnl"],
+            x=df_no_target["gain_usd"],
             y=[1.0] * len(df_no_target),
             mode="markers+text",
             name="No target set",
@@ -1129,6 +1131,9 @@ def risk_position_sizing_chart(df):
             hovertemplate="<b>%{text}</b><br>No Target 3 set<extra></extra>",
         ))
 
+    # Real thresholds, not paper corners: y=1.0 is an absolute, meaningful
+    # line ("actual allocation matches target") — keep it fixed. x=0 is the
+    # equally absolute loss/profit divider, now that X carries a sign.
     fig.add_hline(
         y=1.0,
         line_color="#888888", line_width=1.5, line_dash="dash",
@@ -1136,45 +1141,63 @@ def risk_position_sizing_chart(df):
         annotation_position="right",
         annotation_font=dict(size=9, color="#888888", family="IBM Plex Mono"),
     )
+    fig.add_vline(
+        x=0,
+        line_color="#999999", line_width=1.5, line_dash="dot",
+    )
+
+    # Quadrant labels anchored to real data coordinates around (0, 1.0) —
+    # not the chart's paper-space corners — so a label only sits near a
+    # bubble when that bubble genuinely qualifies for it. Clamped so the
+    # "overweight"/"profit" labels always stay on the correct side of the
+    # 1.0 / 0 thresholds even if no holding is anywhere near them yet.
+    x_min, x_max = df_has_target["gain_usd"].min(), df_has_target["gain_usd"].max()
+    y_min, y_max = df_has_target["ratio"].min(), df_has_target["ratio"].max()
+    x_pad = max((x_max - x_min) * 0.05, 500)
+    y_pad = max((y_max - y_min) * 0.05, 0.03)
+    left_x   = min(x_min - x_pad, -x_pad)
+    right_x  = max(x_max + x_pad, x_pad)
+    top_y    = max(y_max + y_pad, 1.0 + y_pad)
+    bottom_y = min(y_min - y_pad, 1.0 - y_pad)
 
     fig.add_annotation(
-        x=0.02, y=0.98, xref="paper", yref="paper",
-        text="✂️ Overweight · small exposure",
+        x=left_x, y=top_y, xref="x", yref="y",
+        text="🔥 Overweight · big loss",
         showarrow=False,
         font=dict(size=9, color="#cc3300", family="IBM Plex Mono"),
         xanchor="left", yanchor="top",
         bgcolor="rgba(255,224,212,0.7)", borderpad=3,
     )
     fig.add_annotation(
-        x=0.98, y=0.98, xref="paper", yref="paper",
-        text="🔥 Overweight · big loss",
-        showarrow=False,
-        font=dict(size=9, color="#cc3300", family="IBM Plex Mono"),
-        xanchor="right", yanchor="top",
-        bgcolor="rgba(255,224,212,0.7)", borderpad=3,
-    )
-    fig.add_annotation(
-        x=0.02, y=0.02, xref="paper", yref="paper",
-        text="💧 Underweight · DCA candidate",
+        x=right_x, y=top_y, xref="x", yref="y",
+        text="🚀 Overweight · big win",
         showarrow=False,
         font=dict(size=9, color="#007a5e", family="IBM Plex Mono"),
-        xanchor="left", yanchor="bottom",
+        xanchor="right", yanchor="top",
         bgcolor="rgba(212,245,238,0.7)", borderpad=3,
     )
     fig.add_annotation(
-        x=0.98, y=0.02, xref="paper", yref="paper",
-        text="⚠️ Underweight · re-evaluate",
+        x=left_x, y=bottom_y, xref="x", yref="y",
+        text="⚠️ Underweight · big loss",
         showarrow=False,
         font=dict(size=9, color="#8a6d00", family="IBM Plex Mono"),
-        xanchor="right", yanchor="bottom",
+        xanchor="left", yanchor="bottom",
         bgcolor="rgba(255,248,204,0.7)", borderpad=3,
+    )
+    fig.add_annotation(
+        x=right_x, y=bottom_y, xref="x", yref="y",
+        text="💧 Underweight · DCA candidate",
+        showarrow=False,
+        font=dict(size=9, color="#007a5e", family="IBM Plex Mono"),
+        xanchor="right", yanchor="bottom",
+        bgcolor="rgba(212,245,238,0.7)", borderpad=3,
     )
 
     fig.update_layout(
         title=dict(
             text="Risk-Adjusted Position Sizing  "
                  "<span style='font-size:11px;color:#888;'>"
-                 "X = |P&L USD| · Y = Actual/Target3 ratio · bubble = value</span>",
+                 "X = P&L USD (loss ← 0 → profit) · Y = Actual/Target3 ratio · bubble = value</span>",
             font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
         ),
         paper_bgcolor="#ffffff",
@@ -1183,7 +1206,7 @@ def risk_position_sizing_chart(df):
         margin=dict(t=60, b=70, l=70, r=30),
         height=440,
         xaxis=dict(
-            title="| P&L | (USD)",
+            title="P&L (USD)",
             gridcolor="#eeeeee", color="#888888",
             tickprefix="$", tickformat=",.0f",
             zeroline=False,
