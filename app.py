@@ -1484,11 +1484,32 @@ def risk_reward_chart(df, vol_data: dict = None):
         ))
 
     # Quadrant lines
+    # Y stays at an absolute 0% — "profitable or not" is meaningful on its
+    # own, no need to compare against the rest of the portfolio.
+    # X uses THIS portfolio's median 30d vol (not a fixed %) — a single
+    # fixed cutoff would misclassify most crypto as "high risk" and most
+    # stocks as "low risk" regardless of how they actually compare to each
+    # other, and would drift stale as market-wide volatility rises or falls.
+    # Median-of-what's-plotted always splits "riskier vs. calmer than a
+    # typical holding in this book" correctly, whatever the mix.
+    median_vol = df_plot["vol_30d"].median()
     fig.add_hline(y=0, line_color="#aaaaaa", line_width=1, line_dash="dot")
+    fig.add_vline(x=median_vol, line_color="#aaaaaa", line_width=1, line_dash="dot")
 
-    # Quadrant annotations
+    # Quadrant annotations — anchored to real data coordinates around the
+    # median-vol / 0%-return divider (not the chart's paper-space corners),
+    # so a label only sits over a point when that point genuinely qualifies.
+    x_min, x_max = df_plot["vol_30d"].min(), df_plot["vol_30d"].max()
+    y_min, y_max = df_plot["gain_pct"].min(), df_plot["gain_pct"].max()
+    x_pad = max((x_max - x_min) * 0.03, 1)
+    y_pad = max((y_max - y_min) * 0.03, 2)
+    left_x   = x_min - x_pad
+    right_x  = x_max + x_pad
+    top_y    = max(y_max + y_pad, y_pad)     # always stays on the >0% side
+    bottom_y = min(y_min - y_pad, -y_pad)    # always stays on the <0% side
+
     fig.add_annotation(
-        x=0.02, y=0.98, xref="paper", yref="paper",
+        x=left_x, y=top_y, xref="x", yref="y",
         text="🏆 Low risk, high return",
         showarrow=False,
         font=dict(size=10, color="#007a5e", family="IBM Plex Mono"),
@@ -1496,7 +1517,7 @@ def risk_reward_chart(df, vol_data: dict = None):
         bgcolor="rgba(212,245,238,0.7)", borderpad=4,
     )
     fig.add_annotation(
-        x=0.98, y=0.98, xref="paper", yref="paper",
+        x=right_x, y=top_y, xref="x", yref="y",
         text="⚡ High risk, high return",
         showarrow=False,
         font=dict(size=10, color="#8a6d00", family="IBM Plex Mono"),
@@ -1504,7 +1525,7 @@ def risk_reward_chart(df, vol_data: dict = None):
         bgcolor="rgba(255,248,204,0.7)", borderpad=4,
     )
     fig.add_annotation(
-        x=0.02, y=0.02, xref="paper", yref="paper",
+        x=left_x, y=bottom_y, xref="x", yref="y",
         text="😴 Low risk, low return",
         showarrow=False,
         font=dict(size=10, color="#555555", family="IBM Plex Mono"),
@@ -1512,7 +1533,7 @@ def risk_reward_chart(df, vol_data: dict = None):
         bgcolor="rgba(240,240,240,0.7)", borderpad=4,
     )
     fig.add_annotation(
-        x=0.98, y=0.02, xref="paper", yref="paper",
+        x=right_x, y=bottom_y, xref="x", yref="y",
         text="💀 High risk, high loss",
         showarrow=False,
         font=dict(size=10, color="#cc3300", family="IBM Plex Mono"),
@@ -1525,7 +1546,7 @@ def risk_reward_chart(df, vol_data: dict = None):
             text="Risk / Reward  "
                  "<span style='font-size:11px;color:#888;'>"
                  "X = 30d annualised vol · Y = return since purchase · "
-                 "bubble = portfolio weight</span>",
+                 "bubble = portfolio weight · dashed lines = 0% return &amp; your median vol</span>",
             font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
         ),
         paper_bgcolor="#ffffff",
