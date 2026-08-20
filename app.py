@@ -2765,10 +2765,10 @@ def fetch_single_price(ticker: str, asset_type: str = "stock") -> tuple:
 INDUSTRY_PE_FALLBACK = {
     "MSFT": 32, "NVDA": 45, "AAPL": 28, "TSLA": 60,
     "META": 25, "AMZN": 40, "GOOGL": 22, "GLD": 0,
-    "AVGO": 35,
+    "AVGO": 35, "PLTR": 35, "SPCX": 40,
     "default": 25,
 }
-MAG8_TICKERS = ["AAPL", "META", "AMZN", "GOOGL", "TSLA", "AVGO"]
+MAG8_TICKERS = ["AAPL", "META", "AMZN", "GOOGL", "TSLA", "AVGO", "MSFT", "PLTR", "SPCX"]
 
 
 @st.cache_data(ttl=3600)
@@ -2855,6 +2855,24 @@ def _fmt(val, fmt="", suffix="", na="—"):
         return na
 
 
+def _safe_num(val):
+    """Coerce to a real, finite float — None, NaN, +/-inf, and unparseable
+    values (e.g. an empty string) are all treated as "no data". Fixes
+    silently-leaked NaN (e.g. a 0-revenue prior quarter making QoQ growth
+    divide out to NaN) reaching an f-string as the literal text "nan", and
+    keeps NaN from slipping past an `is not None` check into a color
+    threshold comparison."""
+    if val is None or val == "":
+        return None
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    if f != f or f in (float("inf"), float("-inf")):  # NaN / inf
+        return None
+    return f
+
+
 def _badge(text, bg, fg="#000000"):
     return (f'<span style="background:{bg}; color:{fg}; padding:2px 5px; '
             f'border-radius:3px; font-weight:600; white-space:nowrap;">{text}</span>')
@@ -2877,6 +2895,24 @@ def _rated_cell(value, text, low_good=True, thresholds=None):
         elif value >= lo: bg, fg = "#fff8cc", "#8a6d00"
         else:             bg, fg = "#ffe0d4", "#cc3300"
     return _badge(text, bg, fg), bg
+
+
+def _pe_like_cell(value, fmt=".1f", thresholds=(20, 35)):
+    """Cell for a P/E-style ratio (P/E, Fwd P/E, PEG). A negative value
+    means the underlying earnings/growth figure is negative, so the ratio
+    itself is not meaningful — it must never be color-rated as a low,
+    attractive multiple. Rendered as a neutral dash with an explanatory
+    tooltip instead of feeding it into the green/yellow/red thresholds."""
+    NA = '<span style="color:#bbbbbb;">—</span>'
+    if value is None:
+        return NA
+    if value < 0:
+        return (
+            '<span style="color:#999999; font-style:italic;" '
+            'title="Negative — not currently profitable, ratio is not meaningful">'
+            '— (N/P)</span>'
+        )
+    return _rated_cell(value, _fmt(value, fmt), low_good=True, thresholds=thresholds)[0]
 
 
 def generate_fundamentals_table(fund: dict, holding_tickers: set = None, mag8_tickers: list = None) -> str:
@@ -2945,24 +2981,30 @@ def generate_fundamentals_table(fund: dict, holding_tickers: set = None, mag8_ti
         td_l = f'style="{td_base} text-align:left; font-weight:{"600" if is_holding else "400"};"'
         idx += 1
 
-        pe          = d.get("pe")
-        fwd_pe      = d.get("fwd_pe")
-        industry_pe = d.get("industry_pe")
-        peg         = d.get("peg")
-        eps         = d.get("eps")
-        rev         = d.get("rev_growth")
-        qoq         = d.get("rev_qoq")
-        margin      = d.get("margin")
-        de          = d.get("de_ratio")
-        roe         = d.get("roe")
-        upside      = d.get("upside")
+        # _safe_num() coerces None/NaN/inf/empty all to None, so a silently
+        # NaN-valued field (e.g. QoQ from a zero prior-quarter revenue) can
+        # never reach an f-string as the literal text "nan" or slip past an
+        # `is not None` check into a color-threshold comparison.
+        pe          = _safe_num(d.get("pe"))
+        fwd_pe      = _safe_num(d.get("fwd_pe"))
+        industry_pe = _safe_num(d.get("industry_pe"))
+        peg         = _safe_num(d.get("peg"))
+        eps         = _safe_num(d.get("eps"))
+        rev         = _safe_num(d.get("rev_growth"))
+        qoq         = _safe_num(d.get("rev_qoq"))
+        margin      = _safe_num(d.get("margin"))
+        de          = _safe_num(d.get("de_ratio"))
+        roe         = _safe_num(d.get("roe"))
+        upside      = _safe_num(d.get("upside"))
 
-        pe_html, _     = _rated_cell(pe,     _fmt(pe,     ".1f"), low_good=True,  thresholds=(20, 35))
-        fwdpe_html, _  = _rated_cell(fwd_pe, _fmt(fwd_pe, ".1f"), low_good=True,  thresholds=(20, 35))
+        # P/E-style ratios: a negative value (from negative earnings/growth)
+        # is never color-rated as a bargain — see _pe_like_cell().
+        pe_html    = _pe_like_cell(pe,     ".1f", thresholds=(20, 35))
+        fwdpe_html = _pe_like_cell(fwd_pe, ".1f", thresholds=(20, 35))
 
         if industry_pe == 0:
             vsind_html = '<span style="color:#888888; font-style:italic;">N/A — ETF</span>'
-        elif pe is not None and industry_pe:
+        elif pe is not None and pe > 0 and industry_pe:
             ratio = pe / industry_pe
             if ratio < 0.8:   label, bg, fg = "UNDERVALUED ↓", "#d4f5ee", "#007a5e"
             elif ratio < 1.2: label, bg, fg = "FAIR ~",        "#fff8cc", "#8a6d00"
@@ -2971,7 +3013,7 @@ def generate_fundamentals_table(fund: dict, holding_tickers: set = None, mag8_ti
         else:
             vsind_html = NA_SPAN
 
-        peg_html, _    = _rated_cell(peg, _fmt(peg, ".2f"), low_good=True, thresholds=(1, 2))
+        peg_html = _pe_like_cell(peg, ".2f", thresholds=(1, 2))
         eps_html = _rated_cell(eps, f"${eps:.2f}", low_good=False, thresholds=(0, 3))[0] if eps is not None else NA_SPAN
 
         parts = []
