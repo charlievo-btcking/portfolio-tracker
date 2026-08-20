@@ -77,34 +77,36 @@ html, body, [class*="css"] {
 .metric-card {
     background: #1a1a1a;
     border: 1px solid #333333;
-    border-radius: 12px;
-    padding: 20px 24px;
+    border-radius: 16px;
+    padding: 24px 28px;
     flex: 1;
+    height: 100%;
     min-height: 140px;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: flex-start;
     box-sizing: border-box;
 }
 .metric-label {
     font-size: 11px;
     color: #f7931a;
     text-transform: uppercase;
-    letter-spacing: 1.5px;
-    margin-bottom: 8px;
+    letter-spacing: 2px;
+    margin-bottom: 6px;
     font-family: 'IBM Plex Mono', monospace;
 }
 .metric-value-usd {
     font-family: 'IBM Plex Mono', monospace;
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 28px;
+    font-weight: 700;
     color: #ffffff;
+    margin: 4px 0 2px;
 }
 .metric-value-cad {
     font-family: 'IBM Plex Mono', monospace;
-    font-size: 14px;
+    font-size: 13px;
     color: #cccccc;
-    margin-top: 4px;
+    margin-top: 2px;
 }
 .metric-gain-pos { color: #00d4aa; font-size: 13px; margin-top: 6px; }
 .metric-gain-neg { color: #ff6b35; font-size: 13px; margin-top: 6px; }
@@ -3808,17 +3810,17 @@ def main():
     def _card(bg, border, accent, body_html):
         # Collapse whitespace so markdown parser never sees 4-space-indented "code blocks"
         inner = " ".join(body_html.split())
-        return (f'<div style="background:{bg};border:1px solid {border};border-radius:16px;'
-                f'padding:24px 28px;font-family:\'IBM Plex Mono\',monospace;'
-                f'min-height:140px;display:flex;flex-direction:column;'
-                f'justify-content:space-between;box-sizing:border-box;">'
+        # Structural/typographic properties (padding, flex layout, box-sizing) live on
+        # the shared .metric-card class; only the per-card accent stays inline here.
+        return (f'<div class="metric-card" style="background:{bg};border:1px solid {border};'
+                f'font-family:\'IBM Plex Mono\',monospace;">'
                 f'<div style="height:4px;border-radius:4px 4px 0 0;background:{accent};'
                 f'margin:-24px -28px 16px -28px;"></div>'
                 f'{inner}</div>')
 
-    CARD_VAL  = "font-size:28px; font-weight:700; color:#ffffff; margin:4px 0 2px;"
+    # CARD_SUB still backs the percentage lines below (not migrated in this pass —
+    # only the label / main figure / CAD line were asked to move to shared classes).
     CARD_SUB  = "font-size:13px; margin-top:2px;"
-    CARD_TTL  = "font-size:11px; text-transform:uppercase; letter-spacing:2px; margin-bottom:6px;"
 
     m1, m2, m3, m4 = st.columns(4)
 
@@ -3831,9 +3833,9 @@ def main():
         st.markdown(_card(
             bg     = "linear-gradient(135deg,#2e2a1a 0%,#3a3210 50%,#403800 100%)",
             border = "#ffd700", accent = "#ffd700",
-            body_html = f'<div style="{CARD_TTL} color:#ffd700;">Total Value (USD)</div>'
-                        f'<div style="{CARD_VAL}">${total_usd:,.0f}</div>'
-                        f'<div style="{CARD_SUB} color:#ffe066;">CA${total_cad:,.0f}</div>'
+            body_html = f'<div class="metric-label" style="color:#ffd700;">Total Value (USD)</div>'
+                        f'<div class="metric-value-usd">${total_usd:,.0f}</div>'
+                        f'<div class="metric-value-cad" style="color:#ffe066;">CA${total_cad:,.0f}</div>'
                         f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:12px;'
                         f'color:{_c1d_color};margin-top:6px;font-weight:600;">'
                         f'{_c1d_arr} {_c1d_sign}${chg_1d_usd:,.0f} ({_c1d_sign}{chg_1d_pct:.2f}%) 24h</div>'
@@ -3855,9 +3857,9 @@ def main():
         )
         st.markdown(_card(
             bg=g_bg, border=g_acc, accent=g_acc,
-            body_html = f'<div style="{CARD_TTL} color:{g_acc};">Total P&amp;L (USD)</div>'
-                        f'<div style="{CARD_VAL}">{g_sign}${total_gain_combined:,.0f}</div>'
-                        f'<div style="{CARD_SUB} color:{g_acc};">CA${g_sign}{total_gain_combined * usdcad:,.0f}</div>'
+            body_html = f'<div class="metric-label" style="color:{g_acc};">Total P&amp;L (USD)</div>'
+                        f'<div class="metric-value-usd">{g_sign}${total_gain_combined:,.0f}</div>'
+                        f'<div class="metric-value-cad" style="color:{g_acc};">CA${g_sign}{total_gain_combined * usdcad:,.0f}</div>'
                         f'<div style="{CARD_SUB} color:{g_acc};font-size:18px;font-weight:600;">{g_arr} {g_sign}{total_gain_pct_combined:.1f}%</div>'
                         + _realized_sub
         ), unsafe_allow_html=True)
@@ -3871,9 +3873,9 @@ def main():
         st.markdown(_card(
             bg     = "linear-gradient(135deg,#1e1a2e 0%,#251e3a 50%,#2d1f4a 100%)",
             border = "#ab47bc", accent = "#ab47bc",
-            body_html = f'<div style="{CARD_TTL} color:#ab47bc;">7-Day P&amp;L (USD)</div>'
-                        f'<div style="{CARD_VAL}">{p_sign}${pnl_7d_usd:,.0f}</div>'
-                        f'<div style="{CARD_SUB} color:{p_color};">CA${p_sign}{pnl_7d_usd * usdcad:,.0f}</div>'
+            body_html = f'<div class="metric-label" style="color:#ab47bc;">7-Day P&amp;L (USD)</div>'
+                        f'<div class="metric-value-usd">{p_sign}${pnl_7d_usd:,.0f}</div>'
+                        f'<div class="metric-value-cad" style="color:{p_color};">CA${p_sign}{pnl_7d_usd * usdcad:,.0f}</div>'
                         f'<div style="{CARD_SUB} color:{p_color};font-size:18px;font-weight:600;">{p_arr} {p_sign}{pnl_7d_pct:.1f}%</div>'
                         f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:10px;color:#555;margin-top:4px;">{pnl_7d_coverage}</div>'
         ), unsafe_allow_html=True)
@@ -3883,9 +3885,9 @@ def main():
         st.markdown(_card(
             bg     = "linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%)",
             border = "#4a9eff", accent = "#4a9eff",
-            body_html = f'<div style="{CARD_TTL} color:#4a9eff;">USD / CAD Rate</div>'
-                        f'<div style="{CARD_VAL}">{usdcad:.4f}</div>'
-                        f'<div style="{CARD_SUB} color:#a0c4ff;">$1 USD = CA${usdcad:.4f}</div>'
+            body_html = f'<div class="metric-label" style="color:#4a9eff;">USD / CAD Rate</div>'
+                        f'<div class="metric-value-usd">{usdcad:.4f}</div>'
+                        f'<div class="metric-value-cad" style="color:#a0c4ff;">$1 USD = CA${usdcad:.4f}</div>'
         ), unsafe_allow_html=True)
 
     # ── Holdings Table ──
