@@ -1285,41 +1285,51 @@ def recovery_road_chart(df):
     if df_plot.empty:
         return None
 
-    # Diverging bar: losers extend right (recovery still needed), profitable
-    # positions extend left (mirror image, same % units) — one shared scale
-    # through 0%, instead of two separate one-directional groups.
+    # Diverging bar, symmetric around 0% in the middle of the chart.
     # For losing positions: % needed to recover = (acb/price - 1)*100
     # Derived from gain_pct to stay consistent with holdings table:
     # gain_pct = (price/acb - 1)*100  →  recovery = -gain_pct / (1 + gain_pct/100)
     df_plot["recovery_pct"] = df_plot["gain_pct"].apply(
         lambda g: round(-g / (1 + g / 100), 2) if g < 0 else None
     )
-    df_plot["chart_x"] = df_plot.apply(
+    # chart_pct: the TRUE signed %. Positive = still needs this much to
+    # break even, negative = already profitable by this much.
+    df_plot["chart_pct"] = df_plot.apply(
         lambda r: r["recovery_pct"] if r["gain_pct"] < 0 else -round(r["gain_pct"], 2),
         axis=1,
+    )
+    # Bar LENGTH uses log1p(|chart_pct|) instead of the raw % — in this
+    # portfolio losses run from +1% up to +900%+ while the only profit is
+    # +46%; on a linear scale that ~20x gap crushes every small bar
+    # (including the profit side entirely) into an unreadable sliver next
+    # to 0%. A log scale compresses the huge outliers and stretches the
+    # small values, so 0% can sit at the horizontal center with both sides
+    # readable, while bar order/severity is still fully preserved.
+    df_plot["chart_x"] = df_plot["chart_pct"].apply(
+        lambda v: (1 if v >= 0 else -1) * np.log1p(abs(v))
     )
 
     # Worst-off (most recovery needed) at the top, most profitable at the
     # bottom — one continuous ranking straddling 0%.
-    df_plot = df_plot.sort_values("chart_x", ascending=True)
+    df_plot = df_plot.sort_values("chart_pct", ascending=True)
 
     bar_colors, hover_texts = [], []
     for _, row in df_plot.iterrows():
-        x = row["chart_x"]
-        if x > 0:  # still underwater — red/orange scale by severity
-            if x < 50:    c = "#f39c12"
-            elif x < 100: c = "#e67e22"
-            elif x < 200: c = "#e74c3c"
-            else:         c = "#c0392b"
+        pct = row["chart_pct"]
+        if pct > 0:  # still underwater — red/orange scale by severity
+            if pct < 50:    c = "#f39c12"
+            elif pct < 100: c = "#e67e22"
+            elif pct < 200: c = "#e74c3c"
+            else:           c = "#c0392b"
             bar_colors.append(c)
             hover_texts.append(
-                f"<b>{row['name']}</b><br>Need: +{x:.1f}% to break-even<br>"
+                f"<b>{row['name']}</b><br>Need: +{pct:.1f}% to break-even<br>"
                 f"AVG Price: ${row['acb_usd']:,.4f}<br>Current: ${row['price_usd']:,.4f}"
             )
         else:  # already profitable — mirrored to the left, green
             bar_colors.append("#00d4aa")
             hover_texts.append(
-                f"<b>{row['name']}</b><br>Already profitable ✅ (+{-x:.1f}%)<br>"
+                f"<b>{row['name']}</b><br>Already profitable ✅ (+{-pct:.1f}%)<br>"
                 f"AVG Price: ${row['acb_usd']:,.4f}<br>Current: ${row['price_usd']:,.4f}"
             )
 
@@ -1333,64 +1343,67 @@ def recovery_road_chart(df):
         hoverinfo="text",
     ))
 
-    # Labels drawn as explicit annotations pinned just past each bar's tip,
-    # instead of bar-native text with textposition="auto". With losses
-    # running up to +900%+ and the only profit at +46%, most bars (both the
-    # small losers and the profit bar) end up as thin slivers on this scale
-    # — "auto" text was getting squeezed/overlapped in that thin space
-    # instead of reliably rendering outside it. Annotations always render
-    # in full regardless of how short the bar is.
+    # Labels drawn as explicit annotations at each bar's (log-scaled) tip,
+    # always showing the TRUE percentage — not bar-native text, which
+    # reliably gets squeezed/overlapped on very short bars.
     for _, row in df_plot.iterrows():
-        x = row["chart_x"]
-        if x > 0:
+        pct, x = row["chart_pct"], row["chart_x"]
+        if pct > 0:
             fig.add_annotation(
                 x=x, y=row["name"], xref="x", yref="y",
-                text=f"+{x:.0f}%", showarrow=False,
+                text=f"+{pct:.0f}%", showarrow=False,
                 font=dict(size=10, family="IBM Plex Mono", color="#555555"),
                 xanchor="left", yanchor="middle", xshift=6,
             )
         else:
             fig.add_annotation(
                 x=x, y=row["name"], xref="x", yref="y",
-                text=f"✅ +{-x:.1f}%", showarrow=False,
+                text=f"✅ +{-pct:.1f}%", showarrow=False,
                 font=dict(size=10, family="IBM Plex Mono", color="#00d4aa"),
                 xanchor="right", yanchor="middle", xshift=-6,
             )
 
-    # Mirrored milestone gridlines — same magnitudes on both sides of 0%.
-    is_loss   = df_plot["chart_x"] > 0
-    is_profit = df_plot["chart_x"] < 0
-    max_recovery    = df_plot.loc[is_loss, "chart_x"].max() if is_loss.any() else 0
-    max_profit_mag  = -df_plot.loc[is_profit, "chart_x"].min() if is_profit.any() else 0
-    for milestone in (50, 100, 200, 300):
-        if milestone <= max_recovery * 1.1:
+    # Mirrored milestone gridlines at real % values, each positioned at its
+    # log-scaled coordinate — only shown on a side once the data actually
+    # reaches that far, so the ladder never outruns the visible bars.
+    max_recovery   = df_plot.loc[df_plot["chart_pct"] > 0, "chart_pct"].max() if (df_plot["chart_pct"] > 0).any() else 0
+    max_profit_mag = -df_plot.loc[df_plot["chart_pct"] < 0, "chart_pct"].min() if (df_plot["chart_pct"] < 0).any() else 0
+
+    fig.add_vline(
+        x=0, line_color="#999999", line_width=1.5,
+        annotation_text="0%", annotation_position="top",
+        annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
+    )
+    for milestone in (50, 100, 200, 300, 500, 900):
+        mx = np.log1p(milestone)
+        if milestone <= max_recovery * 1.05:
             fig.add_vline(
-                x=milestone,
+                x=mx,
                 line_color="#444444", line_width=1, line_dash="dot",
                 annotation_text=f"+{milestone}%",
                 annotation_position="top",
                 annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
             )
-        if milestone <= max_profit_mag * 1.1:
+        if milestone <= max_profit_mag * 1.05:
             fig.add_vline(
-                x=-milestone,
+                x=-mx,
                 line_color="#444444", line_width=1, line_dash="dot",
                 annotation_text=f"-{milestone}%",
                 annotation_position="top",
                 annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
             )
 
-    # Extra flat padding (not just proportional) so the annotation label
-    # text always has room to render past the bar tip without crowding the
-    # axis edge, even when max_profit_mag itself is small.
-    left_range  = -(max_profit_mag * 1.2 + 15) if max_profit_mag > 0 else 0
-    right_range = (max_recovery * 1.08) if max_recovery > 0 else 10
+    # Symmetric range: the LARGER side's log-magnitude sets the half-width
+    # for BOTH sides, so 0% always sits at the horizontal center — this is
+    # what actually gives the two halves equal chart real-estate, not just
+    # a linear range tweak.
+    half_width = max(np.log1p(max_recovery), np.log1p(max_profit_mag), np.log1p(10)) * 1.15
 
     fig.update_layout(
         title=dict(
             text="Recovery Road  "
                  "<span style='font-size:11px;color:#888;'>"
-                 "% profit (left) vs. % still needed to break-even (right)</span>",
+                 "% profit (left) vs. % still needed to break-even (right) · log scale, 0% centered</span>",
             font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
         ),
         paper_bgcolor="#ffffff",
@@ -1402,11 +1415,8 @@ def recovery_road_chart(df):
             title="% profit ← 0% → % needed to recover",
             gridcolor="#eeeeee",
             color="#888888",
-            ticksuffix="%",
-            zeroline=True,
-            zerolinecolor="#999999",
-            zerolinewidth=1.5,
-            range=[left_range, right_range],
+            range=[-half_width, half_width],
+            showticklabels=False,  # real % milestones are already labeled via the vlines above
         ),
         yaxis=dict(
             gridcolor="#eeeeee",
