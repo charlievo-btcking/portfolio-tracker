@@ -1309,9 +1309,10 @@ def recovery_road_chart(df):
         lambda v: (1 if v >= 0 else -1) * np.log1p(abs(v))
     )
 
-    # Worst-off (most recovery needed) at the top, most profitable at the
-    # bottom — one continuous ranking straddling 0%.
-    df_plot = df_plot.sort_values("chart_pct", ascending=True)
+    # Ranked by actual return: most profitable (most positive gain_pct) at
+    # the top, down through smaller gains/losses, to the biggest loss at
+    # the bottom.
+    df_plot = df_plot.sort_values("gain_pct", ascending=True)
 
     bar_colors, hover_texts = [], []
     for _, row in df_plot.iterrows():
@@ -1374,19 +1375,22 @@ def recovery_road_chart(df):
         annotation_text="0%", annotation_position="top",
         annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
     )
+    # Right (recovery-needed) side keeps the wide-range ladder; left
+    # (profit) side gets its own finer-grained ladder, since profit
+    # magnitudes in this portfolio run much smaller than loss magnitudes.
     for milestone in (50, 100, 200, 300, 500, 900):
-        mx = np.log1p(milestone)
         if milestone <= max_recovery * 1.05:
             fig.add_vline(
-                x=mx,
+                x=np.log1p(milestone),
                 line_color="#444444", line_width=1, line_dash="dot",
                 annotation_text=f"+{milestone}%",
                 annotation_position="top",
                 annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
             )
+    for milestone in (30, 50, 80, 100):
         if milestone <= max_profit_mag * 1.05:
             fig.add_vline(
-                x=-mx,
+                x=-np.log1p(milestone),
                 line_color="#444444", line_width=1, line_dash="dot",
                 annotation_text=f"-{milestone}%",
                 annotation_position="top",
