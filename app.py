@@ -1285,92 +1285,93 @@ def recovery_road_chart(df):
     if df_plot.empty:
         return None
 
+    # Diverging bar: losers extend right (recovery still needed), profitable
+    # positions extend left (mirror image, same % units) — one shared scale
+    # through 0%, instead of two separate one-directional groups.
     # For losing positions: % needed to recover = (acb/price - 1)*100
     # Derived from gain_pct to stay consistent with holdings table:
     # gain_pct = (price/acb - 1)*100  →  recovery = -gain_pct / (1 + gain_pct/100)
     df_plot["recovery_pct"] = df_plot["gain_pct"].apply(
-        lambda g: round(-g / (1 + g / 100), 2) if g < 0 else round(g, 2)
+        lambda g: round(-g / (1 + g / 100), 2) if g < 0 else None
+    )
+    df_plot["chart_x"] = df_plot.apply(
+        lambda r: r["recovery_pct"] if r["gain_pct"] < 0 else -round(r["gain_pct"], 2),
+        axis=1,
     )
 
-    df_loss   = df_plot[df_plot["gain_pct"] < 0].sort_values("recovery_pct", ascending=True)
-    df_profit = df_plot[df_plot["gain_pct"] >= 0].sort_values("gain_pct", ascending=False)
+    # Worst-off (most recovery needed) at the top, most profitable at the
+    # bottom — one continuous ranking straddling 0%.
+    df_plot = df_plot.sort_values("chart_x", ascending=True)
 
-    fig = go.Figure()
-
-    if not df_loss.empty:
-        bar_colors = []
-        for v in df_loss["recovery_pct"]:
-            if v < 50:    bar_colors.append("#f39c12")
-            elif v < 100: bar_colors.append("#e67e22")
-            elif v < 200: bar_colors.append("#e74c3c")
-            else:         bar_colors.append("#c0392b")
-
-        fig.add_trace(go.Bar(
-            y=df_loss["name"],
-            x=df_loss["recovery_pct"],
-            orientation="h",
-            name="Needs recovery",
-            marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
-            text=[f"+{v:.0f}%" for v in df_loss["recovery_pct"]],
-            textposition="auto",
-            textfont=dict(size=10, family="IBM Plex Mono", color="#ffffff"),
-            insidetextanchor="middle",
-            hovertemplate=(
-                "<b>%{y}</b><br>"
-                "Need: +%{x:.1f}% to break-even<br>"
-                "AVG Price: $%{customdata[0]:,.4f}<br>"
-                "Current:   $%{customdata[1]:,.4f}"
-                "<extra></extra>"
-            ),
-            customdata=list(zip(df_loss["acb_usd"], df_loss["price_usd"])),
-        ))
-
-    if not df_profit.empty:
-        fig.add_trace(go.Bar(
-            y=df_profit["name"],
-            x=[0] * len(df_profit),
-            orientation="h",
-            name="Profitable ✅",
-            marker=dict(color="#00d4aa", opacity=0.3, line=dict(width=0)),
-            hovertemplate=(
-                "<b>%{y}</b><br>"
-                "Already profitable ✅<br>"
-                "AVG Price: $%{customdata[0]:,.4f}<br>"
-                "Current:   $%{customdata[1]:,.4f}"
-                "<extra></extra>"
-            ),
-            customdata=list(zip(df_profit["acb_usd"], df_profit["price_usd"])),
-        ))
-        # Label drawn as an explicit annotation pinned to x=0 rather than the
-        # bar's own "outside" text — for a zero-length bar that positioning
-        # isn't reliably flush against the origin, which is what let the
-        # label drift right of x=0 (needs 0% to recover = belongs at the
-        # very left edge of this % axis).
-        for name, gain in zip(df_profit["name"], df_profit["gain_pct"]):
-            fig.add_annotation(
-                x=0, y=name, xref="x", yref="y",
-                text=f"✅ +{gain:.1f}% profit",
-                showarrow=False,
-                font=dict(size=10, family="IBM Plex Mono", color="#00d4aa"),
-                xanchor="left", yanchor="middle",
-                xshift=6,
+    bar_colors, bar_text, text_colors, hover_texts = [], [], [], []
+    for _, row in df_plot.iterrows():
+        x = row["chart_x"]
+        if x > 0:  # still underwater — red/orange scale by severity
+            if x < 50:    c = "#f39c12"
+            elif x < 100: c = "#e67e22"
+            elif x < 200: c = "#e74c3c"
+            else:         c = "#c0392b"
+            bar_colors.append(c)
+            bar_text.append(f"+{x:.0f}%")
+            text_colors.append("#ffffff")
+            hover_texts.append(
+                f"<b>{row['name']}</b><br>Need: +{x:.1f}% to break-even<br>"
+                f"AVG Price: ${row['acb_usd']:,.4f}<br>Current: ${row['price_usd']:,.4f}"
+            )
+        else:  # already profitable — mirrored to the left, green
+            bar_colors.append("#00d4aa")
+            bar_text.append(f"✅ +{-x:.1f}%")
+            text_colors.append("#00d4aa")
+            hover_texts.append(
+                f"<b>{row['name']}</b><br>Already profitable ✅ (+{-x:.1f}%)<br>"
+                f"AVG Price: ${row['acb_usd']:,.4f}<br>Current: ${row['price_usd']:,.4f}"
             )
 
-    for milestone, label in [(50, "+50%"), (100, "+100%"), (200, "+200%"), (300, "+300%")]:
-        max_recovery = df_loss["recovery_pct"].max() if not df_loss.empty else 0
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        y=df_plot["name"],
+        x=df_plot["chart_x"],
+        orientation="h",
+        marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
+        text=bar_text,
+        textposition="auto",
+        insidetextanchor="middle",
+        textfont=dict(size=10, family="IBM Plex Mono", color=text_colors),
+        hovertext=hover_texts,
+        hoverinfo="text",
+    ))
+
+    # Mirrored milestone gridlines — same magnitudes on both sides of 0%.
+    is_loss   = df_plot["chart_x"] > 0
+    is_profit = df_plot["chart_x"] < 0
+    max_recovery    = df_plot.loc[is_loss, "chart_x"].max() if is_loss.any() else 0
+    max_profit_mag  = -df_plot.loc[is_profit, "chart_x"].min() if is_profit.any() else 0
+    for milestone in (50, 100, 200, 300):
         if milestone <= max_recovery * 1.1:
             fig.add_vline(
                 x=milestone,
                 line_color="#444444", line_width=1, line_dash="dot",
-                annotation_text=label,
+                annotation_text=f"+{milestone}%",
+                annotation_position="top",
+                annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
+            )
+        if milestone <= max_profit_mag * 1.1:
+            fig.add_vline(
+                x=-milestone,
+                line_color="#444444", line_width=1, line_dash="dot",
+                annotation_text=f"-{milestone}%",
                 annotation_position="top",
                 annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
             )
 
+    left_range  = -(max_profit_mag * 1.2) if max_profit_mag > 0 else 0
+    right_range = (max_recovery * 1.08) if max_recovery > 0 else 10
+
     fig.update_layout(
         title=dict(
             text="Recovery Road  "
-                 "<span style='font-size:11px;color:#888;'>% gain needed to break-even from current price</span>",
+                 "<span style='font-size:11px;color:#888;'>"
+                 "% profit (left) vs. % still needed to break-even (right)</span>",
             font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
         ),
         paper_bgcolor="#ffffff",
@@ -1379,13 +1380,14 @@ def recovery_road_chart(df):
         margin=dict(t=60, b=40, l=80, r=20),
         height=max(380, len(df_plot) * 38 + 80),
         xaxis=dict(
-            title="% needed to recover",
+            title="% profit ← 0% → % needed to recover",
             gridcolor="#eeeeee",
             color="#888888",
             ticksuffix="%",
             zeroline=True,
-            zerolinecolor="#cccccc",
-            range=[0, df_loss["recovery_pct"].max() * 1.08] if not df_loss.empty else [0, 100],
+            zerolinecolor="#999999",
+            zerolinewidth=1.5,
+            range=[left_range, right_range],
         ),
         yaxis=dict(
             gridcolor="#eeeeee",
