@@ -3857,6 +3857,7 @@ def main():
             bg=g_bg, border=g_acc, accent=g_acc,
             body_html = f'<div style="{CARD_TTL} color:{g_acc};">Total P&amp;L</div>'
                         f'<div style="{CARD_VAL}">{g_sign}${total_gain_combined:,.0f}</div>'
+                        f'<div style="{CARD_SUB} color:{g_acc};">CA${g_sign}{total_gain_combined * usdcad:,.0f}</div>'
                         f'<div style="{CARD_SUB} color:{g_acc};font-size:18px;font-weight:600;">{g_arr} {g_sign}{total_gain_pct_combined:.1f}%</div>'
                         + _realized_sub
         ), unsafe_allow_html=True)
@@ -3872,6 +3873,7 @@ def main():
             border = "#ab47bc", accent = "#ab47bc",
             body_html = f'<div style="{CARD_TTL} color:#ab47bc;">7-Day P&amp;L</div>'
                         f'<div style="{CARD_VAL}">{p_sign}${pnl_7d_usd:,.0f}</div>'
+                        f'<div style="{CARD_SUB} color:{p_color};">CA${p_sign}{pnl_7d_usd * usdcad:,.0f}</div>'
                         f'<div style="{CARD_SUB} color:{p_color};font-size:18px;font-weight:600;">{p_arr} {p_sign}{pnl_7d_pct:.1f}%</div>'
                         f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:10px;color:#555;margin-top:4px;">{pnl_7d_coverage}</div>'
         ), unsafe_allow_html=True)
