@@ -3852,7 +3852,7 @@ def main():
     # Card 1 — Total Value (GOLD)
     with m1:
         _c1d_pos   = chg_1d_usd >= 0
-        _c1d_color = "#00d4aa" if _c1d_pos else "#ff6b35"
+        _c1d_color = "#00d4aa" if _c1d_pos else "#f7931a"  # decrease matches the header "Portfolio" orange
         _c1d_sign  = "+" if _c1d_pos else ""
         _c1d_arr   = "▲" if _c1d_pos else "▼"
         st.markdown(_card(
@@ -3872,7 +3872,7 @@ def main():
         g_bg   = ("linear-gradient(135deg,#1a2e1a 0%,#1e3a1e 50%,#0f4020 100%)" if g_pos
                   else "linear-gradient(135deg,#2e1a1a 0%,#3a1e1e 50%,#401010 100%)")
         g_acc  = "#00d4aa" if g_pos else "#ff6b35"
-        g_change_color = "#00d4aa" if g_pos else "#ffd700"  # % line only — yellow on a decrease
+        g_change_color = "#00d4aa" if g_pos else "#f7931a"  # % line only — decrease matches the header "Portfolio" orange
         g_sign = "+" if g_pos else ""
         g_arr  = "▲" if g_pos else "▼"
         _realized_sub = (
@@ -3895,7 +3895,7 @@ def main():
         p_pos   = pnl_7d_usd >= 0
         p_sign  = "+" if p_pos else ""
         p_arr   = "▲" if p_pos else "▼"
-        p_change_color = "#00d4aa" if p_pos else "#ff6b35"  # same green/orange rule as the other cards
+        p_change_color = "#00d4aa" if p_pos else "#f7931a"  # % line only — decrease matches the header "Portfolio" orange
         st.markdown(_card(
             bg     = "linear-gradient(135deg,#1e1a2e 0%,#251e3a 50%,#2d1f4a 100%)",
             border = "#ab47bc", accent = "#ab47bc",
