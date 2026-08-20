@@ -3872,6 +3872,7 @@ def main():
         g_bg   = ("linear-gradient(135deg,#1a2e1a 0%,#1e3a1e 50%,#0f4020 100%)" if g_pos
                   else "linear-gradient(135deg,#2e1a1a 0%,#3a1e1e 50%,#401010 100%)")
         g_acc  = "#00d4aa" if g_pos else "#ff6b35"
+        g_change_color = "#00d4aa" if g_pos else "#ffd700"  # % line only — yellow on a decrease
         g_sign = "+" if g_pos else ""
         g_arr  = "▲" if g_pos else "▼"
         _realized_sub = (
@@ -3885,7 +3886,7 @@ def main():
             body_html = f'<div class="metric-label" style="color:{g_acc};">Total P&amp;L (USD)</div>'
                         f'<div class="metric-value-usd">{g_sign}${total_gain_combined:,.0f}</div>'
                         f'<div class="metric-value-cad" style="color:{g_acc};">CA${g_sign}{total_gain_combined * usdcad:,.0f}</div>'
-                        f'<div style="{CARD_SUB} color:{g_acc};font-size:14px;font-weight:600;">{g_arr} {g_sign}{total_gain_pct_combined:.1f}%</div>'
+                        f'<div style="{CARD_SUB} color:{g_change_color};font-size:14px;font-weight:600;">{g_arr} {g_sign}{total_gain_pct_combined:.1f}%</div>'
                         + _realized_sub
         ), unsafe_allow_html=True)
 
