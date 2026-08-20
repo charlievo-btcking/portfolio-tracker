@@ -3464,12 +3464,16 @@ def fetch_etf_netflow() -> dict:
             "https://sosovalue.com/assets/etf/us-link-spot",
             headers=headers, timeout=12,
         )
-        if resp.status_code == 200:
+        if resp.status_code != 200:
+            print(f"[fetch_etf_netflow/LINK] non-200 status: {resp.status_code}")
+        else:
             m = re.search(
                 r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',
                 resp.text, re.DOTALL,
             )
-            if m:
+            if m is None:
+                print("[fetch_etf_netflow/LINK] __NEXT_DATA__ script tag not found in response HTML")
+            else:
                 next_data = json.loads(m.group(1))
                 history = (
                     next_data.get("props", {})
@@ -3477,12 +3481,18 @@ def fetch_etf_netflow() -> dict:
                              .get("historyData", {})
                              .get("list", [])
                 )
-                if history:
+                if not history:
+                    print("[fetch_etf_netflow/LINK] historyData.list is empty")
+                else:
                     latest_inflow = history[0].get("totalNetInflow")
-                    if latest_inflow is not None:
+                    if latest_inflow is None:
+                        print(f"[fetch_etf_netflow/LINK] totalNetInflow missing on latest row: {history[0]}")
+                    else:
                         result["chainlink"] = float(latest_inflow) / 1_000_000  # USD -> millions
-    except Exception:
-        pass  # leave result["chainlink"] as None — never let this break BTC/ETH/SOL above
+    except Exception as e:
+        # Never let this break BTC/ETH/SOL above — but log why, so a silent
+        # "—" on the LINK cell can actually be diagnosed from Cloud logs.
+        print(f"[fetch_etf_netflow/LINK] failed: {type(e).__name__}: {e}")
 
     return result
 
