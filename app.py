@@ -263,6 +263,43 @@ DEFAULT_PORTFOLIO = {
     "usd_cad_rate": 1.38
 }
 
+# ─── Privacy mode ──────────────────────────────────────────────────────────────
+# Session-only display mask (st.session_state["privacy_mode"]) — never
+# persisted, never touches portfolio.json/Google Sheet/snapshots, never
+# changes a calculation. Every personal-figure string routes through mask();
+# every color that would otherwise encode sign (green/red/etc.) routes
+# through mask_color() so the color itself can't leak direction either.
+PRIVACY_NEUTRAL = "#888888"
+
+
+def is_privacy_on() -> bool:
+    return bool(st.session_state.get("privacy_mode", False))
+
+
+def mask(text) -> str:
+    """Render as •••• when privacy mode is on, else the value as-is (str-coerced)."""
+    return "••••" if is_privacy_on() else str(text)
+
+
+def mask_color(color: str, neutral: str = PRIVACY_NEUTRAL) -> str:
+    """Neutralize a sign-carrying color (green/red/etc.) when privacy mode is
+    on, so masked figures can't leak positive/negative just from their color."""
+    return neutral if is_privacy_on() else color
+
+
+def privacy_chart_placeholder(height: int = 440) -> str:
+    """Card-styled placeholder swapped in for a chart's entire render area
+    when privacy mode is on — same height as the chart it replaces so the
+    layout doesn't jump. Never rendered when privacy mode is off."""
+    return (
+        f'<div style="height:{height}px; display:flex; align-items:center; '
+        f'justify-content:center; background:#fafafa; border:1px solid #eeeeee; '
+        f'border-radius:12px; font-family:\'IBM Plex Mono\',monospace; '
+        f'font-size:14px; color:#999999; text-align:center;">'
+        f'•••• Hidden — privacy mode on</div>'
+    )
+
+
 # ─── Persist portfolio ────────────────────────────────────────────────────────
 def _load_and_fix_local() -> dict:
     """Load portfolio from local JSON and apply auto-corrections."""
@@ -2019,10 +2056,10 @@ def generate_holdings_table(display_df, df):
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
-                f'<td style="padding:12px;text-align:right;color:#ffffff;font-weight:600;font-family:\'IBM Plex Mono\',monospace;">{row["Value (USD)"]}</td>'
-                f'<td style="padding:12px;text-align:right;color:#ffffff;font-weight:600;font-family:\'IBM Plex Mono\',monospace;">{row["Value (CAD)"]}</td>'
+                f'<td style="padding:12px;text-align:right;color:#ffffff;font-weight:600;font-family:\'IBM Plex Mono\',monospace;">{mask(row["Value (USD)"])}</td>'
+                f'<td style="padding:12px;text-align:right;color:#ffffff;font-weight:600;font-family:\'IBM Plex Mono\',monospace;">{mask(row["Value (CAD)"])}</td>'
                 f'<td style="{CASH_DASH}">—</td>'
-                f'<td style="{CASH_PCT}">{alloc_pct:.1f}%</td>'
+                f'<td style="{CASH_PCT}">{mask(f"{alloc_pct:.1f}%")}</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
@@ -2030,25 +2067,28 @@ def generate_holdings_table(display_df, df):
             )
         else:
             # P&L two-line
-            pl_color = "#00d4aa" if gain_usd >= 0 else "#ff6b35"
+            pl_color = mask_color("#00d4aa" if gain_usd >= 0 else "#ff6b35")
             pl_sign  = "+" if gain_usd >= 0 else ""
             pl_html  = (
-                f'<div style="color:{pl_color};font-weight:600;font-size:13px;">{pl_sign}${gain_usd:,.2f}</div>'
-                f'<div style="color:{pl_color};font-size:11px;opacity:0.8;">({pl_sign}{gain_pct:.1f}%)</div>'
+                f'<div style="color:{pl_color};font-weight:600;font-size:13px;">{mask(f"{pl_sign}${gain_usd:,.2f}")}</div>'
+                f'<div style="color:{pl_color};font-size:11px;opacity:0.8;">{mask(f"({pl_sign}{gain_pct:.1f}%)")}</div>'
             )
 
-            # Target cell styles (P&L thresholds — highlight when gain_pct reaches target)
+            # Target cell styles (P&L thresholds — highlight when gain_pct
+            # reaches target). The green "hit target" highlight is itself a
+            # signal worth masking (it reveals the position is beating its
+            # target), so it's suppressed too when privacy mode is on.
             def _t(target, label):
+                base = "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
+                if is_privacy_on():
+                    return base + f"color:{PRIVACY_NEUTRAL};", mask(label)
                 if target <= 0:
-                    return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
-                            "color:#333333;"), label
+                    return base + "color:#333333;", label
                 elif gain_pct >= target:
-                    return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
-                            "background:rgba(0,212,170,0.18) !important;color:#00d4aa !important;"
-                            "font-weight:700;"), label
+                    return (base + "background:rgba(0,212,170,0.18) !important;"
+                            "color:#00d4aa !important;font-weight:700;"), label
                 else:
-                    return ("padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;"
-                            "color:#555555;"), label
+                    return base + "color:#555555;", label
 
             t1_style, t1_label = _t(target1, row["Target % 1"])
             t2_style, t2_label = _t(target2, row["Target % 2"])
@@ -2059,13 +2099,13 @@ def generate_holdings_table(display_df, df):
                 f'<tr class="holdings-row" style="background:{row_bg};transition:background 0.15s ease;" data-original-index="{row_index}">'
                 f'<td style="padding:12px;border-bottom:1px solid #1e1e1e;font-weight:700;font-size:13px;color:#ffffff;">{dot}{row["Asset"]}</td>'
                 f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{row["Price (USD)"]}</td>'
-                f'<td style="{TD}">{row["Qty"]}</td>'
+                f'<td style="{TD}">{mask(row["Qty"])}</td>'
                 f'<td style="{TD}">{row["AVG Price (USD)"]}</td>'
-                f'<td style="{TD}">{row["Total Cost (USD)"]}</td>'
-                f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{row["Value (USD)"]}</td>'
-                f'<td style="{TD}">{row["Value (CAD)"]}</td>'
+                f'<td style="{TD}">{mask(row["Total Cost (USD)"])}</td>'
+                f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{mask(row["Value (USD)"])}</td>'
+                f'<td style="{TD}">{mask(row["Value (CAD)"])}</td>'
                 f'<td style="position:static;padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;">{pl_html}</td>'
-                f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#e0e0e0;">{alloc_pct:.1f}%</td>'
+                f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#e0e0e0;">{mask(f"{alloc_pct:.1f}%")}</td>'
                 f'<td style="{t1_style}">{t1_label}</td>'
                 f'<td style="{t2_style}">{t2_label}</td>'
                 f'<td style="{t3_style}">{t3_label}</td>'
@@ -2190,6 +2230,8 @@ def sidebar_editor(portfolio, prices):
 
     st.sidebar.markdown("---")
     st.sidebar.markdown("### Holdings")
+    if is_privacy_on():
+        st.sidebar.caption("🔒 Privacy mode is on — figures are hidden.")
 
     SIDEBAR_DOT = {
         "stock":  "🔵",
@@ -2203,7 +2245,8 @@ def sidebar_editor(portfolio, prices):
     for h in _sorted_holdings:
         tkr = h["ticker"].upper()
         _dot = SIDEBAR_DOT.get(h.get("type", "crypto"), "⚪")
-        with st.sidebar.expander(f"{_dot}  {h['ticker']}", expanded=False):
+        with st.sidebar.expander(f"{_dot}  {h['ticker']}", expanded=False,
+                                  key=f"exp_{tkr}_{is_privacy_on()}"):
             if h.get("type") == "cash":
                 usdcad_rate = prices.get("USDCAD", portfolio.get("usd_cad_rate", 1.38))
 
@@ -2220,7 +2263,7 @@ def sidebar_editor(portfolio, prices):
                     st.session_state[f"v_usd_{tkr}"] = st.session_state[f"v_cad_{tkr}"] / rate
 
                 _current_cash = float(h["qty"])
-                st.caption(f"Current cash: ${_current_cash:,.2f}")
+                st.caption(f"Current cash: {mask(f'${_current_cash:,.2f}')}")
                 st.number_input("Add Amount (USD)", min_value=0.0, format="%.2f",
                                 key=f"v_usd_{tkr}", on_change=_on_usd_change)
                 st.number_input("Add Amount (CAD)", min_value=0.0, format="%.2f",
@@ -2251,7 +2294,7 @@ def sidebar_editor(portfolio, prices):
                     st.session_state["portfolio_cache"] = fresh
                     st.session_state[f"v_usd_{tkr}"] = 0.0
                     st.session_state[f"v_cad_{tkr}"] = 0.0
-                    st.success(f"✅ +${_add_amount:,.2f} added to Cash · Total: ${_current_cash + _add_amount:,.2f}")
+                    st.success(f"✅ +{mask(f'${_add_amount:,.2f}')} added to Cash · Total: {mask(f'${_current_cash + _add_amount:,.2f}')}")
                     st.rerun()
 
                 st.markdown("---")
@@ -2277,7 +2320,7 @@ def sidebar_editor(portfolio, prices):
                     if _wd_amount <= 0:
                         st.error("Enter a withdrawal amount greater than 0.")
                     elif _wd_amount > _current_cash:
-                        st.error(f"Insufficient cash. Available: ${_current_cash:,.2f}")
+                        st.error(f"Insufficient cash. Available: {mask(f'${_current_cash:,.2f}')}")
                     else:
                         fresh = load_portfolio()
                         for holding in fresh["holdings"]:
@@ -2302,7 +2345,7 @@ def sidebar_editor(portfolio, prices):
                         st.session_state["portfolio_cache"] = fresh
                         st.session_state[f"wd_usd_{tkr}"] = 0.0
                         st.session_state[f"wd_cad_{tkr}"] = 0.0
-                        st.success(f"✅ -${_wd_amount:,.2f} withdrawn · Remaining: ${_current_cash - _wd_amount:,.2f}")
+                        st.success(f"✅ -{mask(f'${_wd_amount:,.2f}')} withdrawn · Remaining: {mask(f'${_current_cash - _wd_amount:,.2f}')}")
                         st.rerun()
 
                 updated_holdings.append({
@@ -2381,9 +2424,10 @@ def sidebar_editor(portfolio, prices):
                                 f"t2_{tkr}", f"t3_{tkr}"]:
                         st.session_state.pop(key, None)
                     acb_fmt = f"${acb:,.4f}" if acb < 1 else f"${acb:,.2f}"
+                    _qty_fmt = mask(f"{qty:.4f}")
                     st.success(
                         f"✅ {h['ticker']} saved! "
-                        f"Qty: {qty:.4f} · AVG: {acb_fmt}"
+                        f"Qty: {_qty_fmt} · AVG: {acb_fmt}"
                     )
                     st.rerun()
 
@@ -2407,7 +2451,8 @@ def sidebar_editor(portfolio, prices):
                     new_qty_preview = _saved_qty + buy_qty
                     new_avg_preview = (_saved_qty * _saved_acb + buy_qty * buy_price) / new_qty_preview if new_qty_preview > 0 else _saved_acb
 
-                    st.markdown(f"<span style='color:#cccccc;font-size:12px;'>• Total Cost: <b>${buy_price * buy_qty:,.2f}</b></span>", unsafe_allow_html=True)
+                    _buy_total_preview = mask(f"${buy_price * buy_qty:,.2f}")
+                    st.markdown(f"<span style='color:#cccccc;font-size:12px;'>• Total Cost: <b>{_buy_total_preview}</b></span>", unsafe_allow_html=True)
 
                     buy_date     = st.date_input("Date", value=datetime.now().date(),
                                                   key=f"buy_date_{tkr}")
@@ -2433,9 +2478,11 @@ def sidebar_editor(portfolio, prices):
                                     0.0,
                                 )
                                 if _buy_total > _cash_bal:
+                                    _cash_bal_text = mask(f"${_cash_bal:,.2f}")
+                                    _buy_total_text = mask(f"${_buy_total:,.2f}")
                                     st.error(
-                                        f"❌ Insufficient CASH: balance is ${_cash_bal:,.2f}, "
-                                        f"need ${_buy_total:,.2f}. Choose \"External Funds\" if buying with other money."
+                                        f"❌ Insufficient CASH: balance is {_cash_bal_text}, "
+                                        f"need {_buy_total_text}. Choose \"External Funds\" if buying with other money."
                                     )
                                     st.stop()
 
@@ -2470,7 +2517,9 @@ def sidebar_editor(portfolio, prices):
                                         f"sell_price_{tkr}", f"sell_qty_{tkr}"]:
                                 st.session_state.pop(key, None)
                             st.session_state["portfolio_cache"] = fresh
-                            st.success(f"✅ Bought {buy_qty:.2f} {h['ticker']} @ ${buy_price:.2f} | New Qty: {new_qty:.4f}")
+                            _buy_qty_text = mask(f"{buy_qty:.2f}")
+                            _new_qty_text = mask(f"{new_qty:.4f}")
+                            st.success(f"✅ Bought {_buy_qty_text} {h['ticker']} @ ${buy_price:.2f} | New Qty: {_new_qty_text}")
                             st.rerun()
                         else:
                             st.error("Enter a buy quantity greater than 0.")
@@ -2487,9 +2536,9 @@ def sidebar_editor(portfolio, prices):
                     if sell_qty > qty:
                         st.error("Sell quantity cannot exceed current quantity")
 
-                    st.write(f"• Total Proceeds: ${total_proceeds:,.2f}")
-                    st.write(f"• Realized P&L: ${realized_pl:,.2f}")
-                    st.write(f"• New Quantity: {new_qty_sell:.4f}")
+                    st.write(f"• Total Proceeds: {mask(f'${total_proceeds:,.2f}')}")
+                    st.write(f"• Realized P&L: {mask(f'${realized_pl:,.2f}')}")
+                    st.write(f"• New Quantity: {mask(f'{new_qty_sell:.4f}')}")
                     st.write(f"• AVG Price (USD): ${acb:,.4f}")
 
                     sell_date     = st.date_input("Date", value=datetime.now().date(),
@@ -2545,7 +2594,9 @@ def sidebar_editor(portfolio, prices):
                                 st.session_state.pop(key, None)
                             st.session_state["portfolio_cache"] = fresh
                             pnl_sign = "+" if realized_pnl >= 0 else ""
-                            st.success(f"✅ Sold {sell_qty:.2f} {h['ticker']} @ ${sell_price:.2f} | P&L: {pnl_sign}${realized_pnl:,.2f}")
+                            _sell_qty_text = mask(f"{sell_qty:.2f}")
+                            _sell_pnl_text = mask(f"{pnl_sign}${realized_pnl:,.2f}")
+                            st.success(f"✅ Sold {_sell_qty_text} {h['ticker']} @ ${sell_price:.2f} | P&L: {_sell_pnl_text}")
                             st.rerun()
 
                 # ── Delete Asset ──
@@ -2583,9 +2634,10 @@ def sidebar_editor(portfolio, prices):
                     st.session_state["portfolio_cache"] = fresh
                     st.session_state["_gsheet_reload"] = True
                     _pnl_sign = "+" if _ticker_realized >= 0 else ""
+                    _ticker_realized_text = mask(f"{_pnl_sign}${_ticker_realized:,.2f}")
                     st.success(
                         f"✅ {_ticker} removed · "
-                        f"Realized P&L: {_pnl_sign}${_ticker_realized:,.2f} added to Total P&L"
+                        f"Realized P&L: {_ticker_realized_text} added to Total P&L"
                     )
                     st.rerun()
 
@@ -2676,9 +2728,11 @@ def sidebar_editor(portfolio, prices):
                         0.0,
                     )
                     if _new_total > _new_cash_bal:
+                        _new_cash_bal_text = mask(f"${_new_cash_bal:,.2f}")
+                        _new_total_text = mask(f"${_new_total:,.2f}")
                         st.error(
-                            f"❌ Insufficient CASH: balance is ${_new_cash_bal:,.2f}, "
-                            f"need ${_new_total:,.2f}. Choose \"External Funds\" if buying with other money."
+                            f"❌ Insufficient CASH: balance is {_new_cash_bal_text}, "
+                            f"need {_new_total_text}. Choose \"External Funds\" if buying with other money."
                         )
                         st.stop()
 
@@ -3800,6 +3854,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
 
 # ─── Main App ─────────────────────────────────────────────────────────────────
 def main():
+    st.session_state.setdefault("privacy_mode", False)
     if st.session_state.get("portfolio_dirty"):
         st.session_state["portfolio_dirty"] = False
     if st.session_state.get("_force_reload"):
@@ -3891,7 +3946,13 @@ def main():
 """, unsafe_allow_html=True)
 
     # ── Fetch prices ──
-    col_ref, col_btn = st.columns([6, 1])
+    col_ref, col_privacy, col_btn = st.columns([5, 1, 1])
+    with col_privacy:
+        _privacy_on = st.session_state["privacy_mode"]
+        if st.button("👁‍🗨" if _privacy_on else "👁",
+                     help="Toggle privacy mode (hide personal figures)"):
+            st.session_state["privacy_mode"] = not _privacy_on
+            st.rerun()
     with col_btn:
         if st.button("↻ Refresh"):
             st.cache_data.clear()
@@ -3969,11 +4030,11 @@ def main():
             bg     = "linear-gradient(135deg,#2e2a1a 0%,#3a3210 50%,#403800 100%)",
             border = "#ffd700", accent = "#ffd700",
             body_html = f'<div class="metric-label" style="color:#ffd700;">Total Value (USD)</div>'
-                        f'<div class="metric-value-usd">${total_usd:,.0f}</div>'
-                        f'<div class="metric-value-cad" style="color:#ffe066;">CA${total_cad:,.0f}</div>'
+                        f'<div class="metric-value-usd">{mask(f"${total_usd:,.0f}")}</div>'
+                        f'<div class="metric-value-cad" style="color:#ffe066;">{mask(f"CA${total_cad:,.0f}")}</div>'
                         f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:14px;'
-                        f'color:{_c1d_color};margin-top:6px;font-weight:600;">'
-                        f'{_c1d_arr} {_c1d_sign}${chg_1d_usd:,.0f} ({_c1d_sign}{chg_1d_pct:.2f}%) 24h</div>'
+                        f'color:{mask_color(_c1d_color)};margin-top:6px;font-weight:600;">'
+                        f'{mask(f"{_c1d_arr} {_c1d_sign}${chg_1d_usd:,.0f} ({_c1d_sign}{chg_1d_pct:.2f}%)")} 24h</div>'
         ), unsafe_allow_html=True)
 
     # Card 2 — Unrealized P&L (GREEN or RED)
@@ -3985,18 +4046,19 @@ def main():
         g_change_color = "#00d4aa" if g_pos else "#f7931a"  # % line only — decrease matches the header "Portfolio" orange
         g_sign = "+" if g_pos else ""
         g_arr  = "▲" if g_pos else "▼"
+        _realized_sign = "+" if _realized_pnl_total >= 0 else ""
         _realized_sub = (
             f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:10px;'
             f'color:#888888;margin-top:4px;">'
-            f'Realized: {"+" if _realized_pnl_total >= 0 else ""}${_realized_pnl_total:,.0f}</div>'
+            f'Realized: {mask(f"{_realized_sign}${_realized_pnl_total:,.0f}")}</div>'
             if _realized_pnl_total != 0 else ""
         )
         st.markdown(_card(
             bg=g_bg, border=g_acc, accent=g_acc,
             body_html = f'<div class="metric-label" style="color:{g_acc};">Total P&amp;L (USD)</div>'
-                        f'<div class="metric-value-usd">{g_sign}${total_gain_combined:,.0f}</div>'
-                        f'<div class="metric-value-cad" style="color:{g_acc};">CA${g_sign}{total_gain_combined * usdcad:,.0f}</div>'
-                        f'<div style="{CARD_SUB} color:{g_change_color};font-size:14px;font-weight:600;">{g_arr} {g_sign}{total_gain_pct_combined:.1f}%</div>'
+                        f'<div class="metric-value-usd">{mask(f"{g_sign}${total_gain_combined:,.0f}")}</div>'
+                        f'<div class="metric-value-cad" style="color:{mask_color(g_acc)};">{mask(f"CA${g_sign}{total_gain_combined * usdcad:,.0f}")}</div>'
+                        f'<div style="{CARD_SUB} color:{mask_color(g_change_color)};font-size:14px;font-weight:600;">{mask(f"{g_arr} {g_sign}{total_gain_pct_combined:.1f}%")}</div>'
                         + _realized_sub
         ), unsafe_allow_html=True)
 
@@ -4010,9 +4072,9 @@ def main():
             bg     = "linear-gradient(135deg,#1e1a2e 0%,#251e3a 50%,#2d1f4a 100%)",
             border = "#ab47bc", accent = "#ab47bc",
             body_html = f'<div class="metric-label" style="color:#ab47bc;">7-Day P&amp;L (USD)</div>'
-                        f'<div class="metric-value-usd">{p_sign}${pnl_7d_usd:,.0f}</div>'
-                        f'<div class="metric-value-cad" style="color:#ce93d8;">CA${p_sign}{pnl_7d_usd * usdcad:,.0f}</div>'
-                        f'<div style="{CARD_SUB} color:{p_change_color};font-size:14px;font-weight:600;">{p_arr} {p_sign}{pnl_7d_pct:.1f}%</div>'
+                        f'<div class="metric-value-usd">{mask(f"{p_sign}${pnl_7d_usd:,.0f}")}</div>'
+                        f'<div class="metric-value-cad" style="color:#ce93d8;">{mask(f"CA${p_sign}{pnl_7d_usd * usdcad:,.0f}")}</div>'
+                        f'<div style="{CARD_SUB} color:{mask_color(p_change_color)};font-size:14px;font-weight:600;">{mask(f"{p_arr} {p_sign}{pnl_7d_pct:.1f}%")}</div>'
                         f'<div style="font-family:\'IBM Plex Mono\',monospace;font-size:10px;color:#555;margin-top:4px;">{pnl_7d_coverage}</div>'
         ), unsafe_allow_html=True)
 
@@ -4225,13 +4287,18 @@ def main():
                 pnl_html = f'<td style="{TD} text-align:right; color:#999;">—</td>'
             else:
                 # Same green/red as the Holdings table's P&L column
-                pnl_color = "#00d4aa" if pnl_usd >= 0 else "#ff6b35"
+                pnl_color = mask_color("#00d4aa" if pnl_usd >= 0 else "#ff6b35")
                 pnl_sign  = "+" if pnl_usd >= 0 else "-"
                 pnl_text  = f"{pnl_sign}${abs(pnl_usd):,.2f}"
                 if pnl_pct is not None:
                     pct_sign = "+" if pnl_pct >= 0 else "-"
                     pnl_text += f" ({pct_sign}{abs(pnl_pct):.1f}%)"
-                pnl_html = f'<td style="{TD} text-align:right; color:{pnl_color}; font-weight:600;">{pnl_text}</td>'
+                pnl_html = f'<td style="{TD} text-align:right; color:{pnl_color}; font-weight:600;">{mask(pnl_text)}</td>'
+
+            _qty_str   = f'{t["qty"]:.4f}'
+            _total_str = f'${t["total_usd"]:,.2f}'
+            _qty_text   = mask(_qty_str)
+            _total_text = mask(_total_str)
 
             return (
                 '<div style="overflow-x:auto; margin:0; margin-top:-1px; margin-bottom:0; padding:0;">'
@@ -4241,9 +4308,9 @@ def main():
                 f'<td style="{TD} text-align:left;">{t["date"]}</td>'
                 f'<td style="{TD} text-align:left; font-weight:700;">{t["ticker"]}</td>'
                 f'<td style="{TD} text-align:left;">{action_html}</td>'
-                f'<td style="{TD} text-align:right;">{t["qty"]:.4f}</td>'
+                f'<td style="{TD} text-align:right;">{_qty_text}</td>'
                 f'<td style="{TD} text-align:right;">${t["price_usd"]:,.4f}</td>'
-                f'<td style="{TD} text-align:right;">${t["total_usd"]:,.2f}</td>'
+                f'<td style="{TD} text-align:right;">{_total_text}</td>'
                 + pnl_html +
                 f'<td style="{TD} text-align:left;">{strat_html}</td>'
                 f'<td style="{TD} text-align:left;">{funding_html}</td>'
@@ -4279,12 +4346,14 @@ def main():
             if n == 0:
                 return f'{label}: <span style="color:#666;">—</span>'
             total = sum(pnls)
-            color = "#00d4aa" if total >= 0 else "#ff6b35"  # same as the P&L column
+            color = mask_color("#00d4aa" if total >= 0 else "#ff6b35")  # same as the P&L column
             sign  = "+" if total >= 0 else "-"
             plural = "trade" if n == 1 else "trades"
+            amount_str = f"{sign}${abs(total):,.2f}"
+            count_str  = f"(from {n} {plural})"
             return (
-                f'{label}: <span style="color:{color}; font-weight:700;">{sign}${abs(total):,.2f}</span> '
-                f'<span style="color:#888; font-size:11px;">(from {n} {plural})</span>'
+                f'{label}: <span style="color:{color}; font-weight:700;">{mask(amount_str)}</span> '
+                f'<span style="color:#888; font-size:11px;">{mask(count_str)}</span>'
             )
 
         _realized_pnls = [
@@ -4352,48 +4421,66 @@ def main():
     # Row 1: Pie + Risk/Reward
     ch1, ch2 = st.columns(2)
     with ch1:
-        try:
-            st.plotly_chart(pie_chart(df), use_container_width=True,
-                            key="alloc_pie_v2")
-        except Exception as e:
-            st.caption(f"Chart unavailable: {e}")
+        if is_privacy_on():
+            st.markdown(privacy_chart_placeholder(480), unsafe_allow_html=True)
+        else:
+            try:
+                st.plotly_chart(pie_chart(df), use_container_width=True,
+                                key="alloc_pie_v2")
+            except Exception as e:
+                st.caption(f"Chart unavailable: {e}")
     with ch2:
-        try:
-            st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
-                            use_container_width=True,
-                            key="alloc_rr_v2")
-        except Exception as e:
-            st.caption(f"Risk/Reward error: {e}")
+        if is_privacy_on():
+            st.markdown(privacy_chart_placeholder(460), unsafe_allow_html=True)
+        else:
+            try:
+                st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
+                                use_container_width=True,
+                                key="alloc_rr_v2")
+            except Exception as e:
+                st.caption(f"Risk/Reward error: {e}")
 
     # Row 2: Heatmap (left) + Recovery Road (right)
     ch3, ch4 = st.columns(2)
     with ch3:
-        try:
-            st.plotly_chart(portfolio_heatmap(df),
-                            use_container_width=True, key="alloc_heatmap_v1")
-        except Exception as e:
-            st.caption(f"Heatmap error: {e}")
+        if is_privacy_on():
+            st.markdown(privacy_chart_placeholder(440), unsafe_allow_html=True)
+        else:
+            try:
+                st.plotly_chart(portfolio_heatmap(df),
+                                use_container_width=True, key="alloc_heatmap_v1")
+            except Exception as e:
+                st.caption(f"Heatmap error: {e}")
     with ch4:
-        try:
-            st.plotly_chart(recovery_road_chart(df),
-                            use_container_width=True, key="alloc_recovery_v1")
-        except Exception as e:
-            st.caption(f"Recovery road error: {e}")
+        if is_privacy_on():
+            st.markdown(privacy_chart_placeholder(420), unsafe_allow_html=True)
+        else:
+            try:
+                st.plotly_chart(recovery_road_chart(df),
+                                use_container_width=True, key="alloc_recovery_v1")
+            except Exception as e:
+                st.caption(f"Recovery road error: {e}")
 
     # Row 3: Waterfall (left) + Risk Position Sizing (right)
     ch5, ch6 = st.columns(2)
     with ch5:
-        try:
-            st.plotly_chart(waterfall_pnl_chart(df),
-                            use_container_width=True, key="alloc_wf_v2")
-        except Exception as e:
-            st.caption(f"Waterfall error: {e}")
+        if is_privacy_on():
+            st.markdown(privacy_chart_placeholder(440), unsafe_allow_html=True)
+        else:
+            try:
+                st.plotly_chart(waterfall_pnl_chart(df),
+                                use_container_width=True, key="alloc_wf_v2")
+            except Exception as e:
+                st.caption(f"Waterfall error: {e}")
     with ch6:
-        try:
-            st.plotly_chart(risk_position_sizing_chart(df),
-                            use_container_width=True, key="alloc_risk_pos_v1")
-        except Exception as e:
-            st.caption(f"Risk position chart error: {e}")
+        if is_privacy_on():
+            st.markdown(privacy_chart_placeholder(440), unsafe_allow_html=True)
+        else:
+            try:
+                st.plotly_chart(risk_position_sizing_chart(df),
+                                use_container_width=True, key="alloc_risk_pos_v1")
+            except Exception as e:
+                st.caption(f"Risk position chart error: {e}")
 
     # ── PnL History ──
     st.markdown('<div class="section-title">📈 PnL History (30 Days)</div>',
@@ -4410,14 +4497,20 @@ def main():
     col_chart1, col_chart2 = st.columns(2)
 
     with col_chart1:
-        fig1 = pnl_line_chart(dates, portfolio_values, total_cost)
-        if fig1:
-            st.plotly_chart(fig1, use_container_width=True)
+        if is_privacy_on():
+            st.markdown(privacy_chart_placeholder(340), unsafe_allow_html=True)
+        else:
+            fig1 = pnl_line_chart(dates, portfolio_values, total_cost)
+            if fig1:
+                st.plotly_chart(fig1, use_container_width=True)
 
     with col_chart2:
-        fig2 = pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data)
-        if fig2:
-            st.plotly_chart(fig2, use_container_width=True)
+        if is_privacy_on():
+            st.markdown(privacy_chart_placeholder(360), unsafe_allow_html=True)
+        else:
+            fig2 = pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data)
+            if fig2:
+                st.plotly_chart(fig2, use_container_width=True)
 
     # ── Auto-refresh ──
     auto = st.checkbox("⏱ Auto-refresh every 60 seconds", value=False)
