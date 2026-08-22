@@ -100,20 +100,26 @@ html, body, [class*="css"] {
     border-bottom: 1px solid #333333;
 }
 
-.stButton > button {
-    background: linear-gradient(135deg, #2a2a2a, #1a1a1a);
-    color: #f7931a;
-    border: 1px solid #333333;
-    border-radius: 8px;
-    font-family: 'IBM Plex Mono', monospace;
-    font-size: 12px;
-    letter-spacing: 0.5px;
-    padding: 8px 20px;
-    transition: all 0.2s;
+/* Descendant selector (not ">") + !important so this reliably wins over
+   Streamlit's own button defaults regardless of how deep the <button> is
+   nested inside div.stButton in the installed Streamlit version (e.g. a
+   button rendered with help= text gets an extra wrapper). Every button in
+   the main area — including the privacy eye toggle — goes through this
+   one rule so they always render as a matched pair. */
+.stButton button {
+    background: linear-gradient(135deg, #2a2a2a, #1a1a1a) !important;
+    color: #f7931a !important;
+    border: 1px solid #333333 !important;
+    border-radius: 8px !important;
+    font-family: 'IBM Plex Mono', monospace !important;
+    font-size: 12px !important;
+    letter-spacing: 0.5px !important;
+    padding: 8px 20px !important;
+    transition: all 0.2s !important;
 }
-.stButton > button:hover {
-    border-color: #f7931a;
-    color: #ffd700;
+.stButton button:hover {
+    border-color: #f7931a !important;
+    color: #ffd700 !important;
 }
 
 /* ── Sidebar ── */
@@ -1472,31 +1478,42 @@ def recovery_road_chart(df):
     max_recovery   = df_plot.loc[df_plot["chart_pct"] > 0, "chart_pct"].max() if (df_plot["chart_pct"] > 0).any() else 0
     max_profit_mag = -df_plot.loc[df_plot["chart_pct"] < 0, "chart_pct"].min() if (df_plot["chart_pct"] < 0).any() else 0
 
-    fig.add_vline(
-        x=0, line_color="#999999", line_width=1.5,
+    # NOTE: add_vline's annotation_text=None does NOT suppress the label —
+    # Plotly's annotation schema falls back to its own default text ("new
+    # text") whenever any annotation_* kwarg is passed without a real
+    # annotation_text. So when privacy mode is on we must omit every
+    # annotation_* kwarg entirely rather than pass None/"" through it.
+    _zero_line_kwargs = {} if _priv else dict(
         annotation_text="0%", annotation_position="top",
         annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
     )
+    fig.add_vline(x=0, line_color="#999999", line_width=1.5, **_zero_line_kwargs)
     # Right (recovery-needed) side keeps the wide-range ladder; left
     # (profit) side gets its own finer-grained ladder, since profit
     # magnitudes in this portfolio run much smaller than loss magnitudes.
     for milestone in (50, 100, 200, 300, 500, 900):
         if milestone <= max_recovery * 1.05:
-            fig.add_vline(
-                x=np.log1p(milestone),
-                line_color="#444444", line_width=1, line_dash="dot",
-                annotation_text=None if _priv else f"+{milestone}%",
+            _ms_kwargs = {} if _priv else dict(
+                annotation_text=f"+{milestone}%",
                 annotation_position="top",
                 annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
             )
+            fig.add_vline(
+                x=np.log1p(milestone),
+                line_color="#444444", line_width=1, line_dash="dot",
+                **_ms_kwargs,
+            )
     for milestone in (30, 50, 80, 100):
         if milestone <= max_profit_mag * 1.05:
+            _ms_kwargs = {} if _priv else dict(
+                annotation_text=f"-{milestone}%",
+                annotation_position="top",
+                annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
+            )
             fig.add_vline(
                 x=-np.log1p(milestone),
                 line_color="#444444", line_width=1, line_dash="dot",
-                annotation_text=None if _priv else f"-{milestone}%",
-                annotation_position="top",
-                annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
+                **_ms_kwargs,
             )
 
     # Symmetric range: the LARGER side's log-magnitude sets the half-width
@@ -2148,7 +2165,7 @@ def generate_holdings_table(display_df, df):
                 f'<td style="padding:12px;border-bottom:1px solid #1e1e1e;font-weight:700;font-size:13px;color:#ffffff;">{dot}{row["Asset"]}</td>'
                 f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{row["Price (USD)"]}</td>'
                 f'<td style="{TD}">{mask(row["Qty"])}</td>'
-                f'<td style="{TD}">{row["AVG Price (USD)"]}</td>'
+                f'<td style="{TD}">{mask(row["AVG Price (USD)"])}</td>'
                 f'<td style="{TD}">{mask(row["Total Cost (USD)"])}</td>'
                 f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{mask(row["Value (USD)"])}</td>'
                 f'<td style="{TD}">{mask(row["Value (CAD)"])}</td>'
@@ -2489,9 +2506,10 @@ def sidebar_editor(portfolio, prices):
                         st.session_state.pop(key, None)
                     acb_fmt = f"${acb:,.4f}" if acb < 1 else f"${acb:,.2f}"
                     _qty_fmt = mask(f"{qty:.4f}")
+                    _acb_fmt_text = mask(acb_fmt)
                     st.success(
                         f"✅ {h['ticker']} saved! "
-                        f"Qty: {_qty_fmt} · AVG: {acb_fmt}"
+                        f"Qty: {_qty_fmt} · AVG: {_acb_fmt_text}"
                     )
                     st.rerun()
 
@@ -2607,7 +2625,7 @@ def sidebar_editor(portfolio, prices):
                     st.write(f"• Total Proceeds: {mask(f'${total_proceeds:,.2f}')}")
                     st.write(f"• Realized P&L: {mask(f'${realized_pl:,.2f}')}")
                     st.write(f"• New Quantity: {mask(f'{new_qty_sell:.4f}')}")
-                    st.write(f"• AVG Price (USD): ${acb:,.4f}")
+                    st.write(f"• AVG Price (USD): {mask(f'${acb:,.4f}')}")
 
                     sell_date     = st.date_input("Date", value=datetime.now().date(),
                                                    key=f"sell_date_{tkr}")
@@ -4014,15 +4032,19 @@ def main():
 """, unsafe_allow_html=True)
 
     # ── Fetch prices ──
-    col_spacer, col_privacy, col_btn = st.columns([6, 1, 1])
+    # Narrow, equal-width columns + use_container_width so both buttons fill
+    # their column edge-to-edge — with gap="small" that leaves only the
+    # column gutter between them, not empty in-column whitespace.
+    col_spacer, col_privacy, col_btn = st.columns([6, 1, 1], gap="small")
     with col_privacy:
         _privacy_on = st.session_state["privacy_mode"]
         if st.button("👁‍🗨 Show" if _privacy_on else "👁 Hide",
-                     help="Toggle privacy mode (hide personal figures)"):
+                     help="Toggle privacy mode (hide personal figures)",
+                     use_container_width=True):
             st.session_state["privacy_mode"] = not _privacy_on
             st.rerun()
     with col_btn:
-        if st.button("↻ Refresh"):
+        if st.button("↻ Refresh", use_container_width=True):
             st.cache_data.clear()
             st.rerun()
 
