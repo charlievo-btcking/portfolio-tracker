@@ -6,7 +6,12 @@
       "Bash(pip show:*)",
       "Bash(python -c \"import dotenv; print\\('dotenv ok'\\)\")",
       "Bash(pip install:*)",
-      "Bash(python3 -c ':*)"
+      "Bash(python3 -c ':*)",
+      "Bash(awk -F: '$1>1439')",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git revert *)"
     ]
   }
 }

@@ -287,19 +287,6 @@ def mask_color(color: str, neutral: str = PRIVACY_NEUTRAL) -> str:
     return neutral if is_privacy_on() else color
 
 
-def privacy_chart_placeholder(height: int = 440) -> str:
-    """Card-styled placeholder swapped in for a chart's entire render area
-    when privacy mode is on — same height as the chart it replaces so the
-    layout doesn't jump. Never rendered when privacy mode is off."""
-    return (
-        f'<div style="height:{height}px; display:flex; align-items:center; '
-        f'justify-content:center; background:#fafafa; border:1px solid #eeeeee; '
-        f'border-radius:12px; font-family:\'IBM Plex Mono\',monospace; '
-        f'font-size:14px; color:#999999; text-align:center;">'
-        f'•••• Hidden — privacy mode on</div>'
-    )
-
-
 # ─── Persist portfolio ────────────────────────────────────────────────────────
 def _load_and_fix_local() -> dict:
     """Load portfolio from local JSON and apply auto-corrections."""
@@ -946,6 +933,7 @@ def build_holdings_df(holdings, prices, usdcad):
 
 # ─── Charts ───────────────────────────────────────────────────────────────────
 def pie_chart(df):
+    _priv = is_privacy_on()
     df_sorted = df.sort_values("value_usd", ascending=False).reset_index(drop=True)
     total = df_sorted["value_usd"].sum()
 
@@ -957,18 +945,23 @@ def pie_chart(df):
     text_labels = []
     for _, row in df_sorted.iterrows():
         pct = row["value_usd"] / total * 100
-        if pct < 1.0:
+        if _priv or pct < 1.0:
             text_labels.append("")
         else:
             text_labels.append(f"{row['name']}<br>{pct:.1f}%")
 
     fig = go.Figure()
 
+    _pie_hover = (
+        {"hoverinfo": "skip"} if _priv
+        else {"hovertemplate": "<b>%{label}</b><br>Value: $%{value:,.0f}<br>%{percent}<extra></extra>"}
+    )
+
     fig.add_trace(go.Pie(
         labels=df_sorted["name"],
         values=df_sorted["value_usd"],
         text=text_labels,
-        textinfo="text",
+        textinfo="none" if _priv else "text",
         textposition="outside",
         hole=0.65,
         marker=dict(
@@ -978,10 +971,12 @@ def pie_chart(df):
         pull=[0.03 if i == 0 else 0 for i in range(len(df_sorted))],
         rotation=90,
         textfont=dict(family="IBM Plex Mono", size=11, color="#333333"),
-        hovertemplate="<b>%{label}</b><br>Value: $%{value:,.0f}<br>%{percent}<extra></extra>",
+        **_pie_hover,
     ))
 
     fig.update_traces(automargin=True)
+
+    _center_value = "••••" if _priv else f"${total:,.0f}"
 
     fig.update_layout(
         title=dict(
@@ -999,7 +994,7 @@ def pie_chart(df):
         showlegend=False,
         annotations=[
             dict(
-                text=f"<b>${total:,.0f}</b>",
+                text=f"<b>{_center_value}</b>",
                 x=0.5, y=0.55,
                 font=dict(size=18, color="#1a1a1a", family="IBM Plex Mono"),
                 showarrow=False,
@@ -1017,15 +1012,19 @@ def pie_chart(df):
 
 def waterfall_pnl_chart(df):
     """P&L bars sorted high to low + Target % 1/2/3 diamonds on right Y axis."""
+    _priv = is_privacy_on()
     df_plot = (df[df["type"] != "cash"]
                .copy()
                .sort_values("gain_usd", ascending=False)
                .reset_index(drop=True))
 
     bar_colors = ["#00d4aa" if v >= 0 else "#ff6b35" for v in df_plot["gain_usd"]]
-    labels     = [f"{'+'if v>=0 else ''}${v:,.0f}" for v in df_plot["gain_usd"]]
+    labels     = ([""] * len(df_plot) if _priv
+                  else [f"{'+'if v>=0 else ''}${v:,.0f}" for v in df_plot["gain_usd"]])
 
     fig = go.Figure()
+
+    _bar_hover = {"hoverinfo": "skip"} if _priv else {"hovertemplate": "<b>%{x}</b><br>P&L: %{text}<extra></extra>"}
 
     # ── P&L bars ──
     fig.add_trace(go.Bar(
@@ -1036,7 +1035,7 @@ def waterfall_pnl_chart(df):
         text=labels,
         textposition="outside",
         textfont=dict(size=10, family="IBM Plex Mono", color="#888888"),
-        hovertemplate="<b>%{x}</b><br>P&L: %{text}<extra></extra>",
+        **_bar_hover,
     ))
 
     # Zero line
@@ -1053,11 +1052,15 @@ def waterfall_pnl_chart(df):
     sign       = "+" if total_pnl >= 0 else ""
     pnl_color  = "#00d4aa" if total_pnl >= 0 else "#ff6b35"
 
+    _title_text = "P&L by Asset" if _priv else (
+        f"P&L by Asset  "
+        f"<span style='font-size:12px;color:{pnl_color};'>"
+        f"Total P&L: {sign}${total_pnl:,.0f}</span>"
+    )
+
     fig.update_layout(
         title=dict(
-            text=(f"P&L by Asset  "
-                  f"<span style='font-size:12px;color:{pnl_color};'>"
-                  f"Total P&L: {sign}${total_pnl:,.0f}</span>"),
+            text=_title_text,
             font=dict(color="#f7931a", size=14, family="IBM Plex Mono"),
             x=0,
             xanchor="left",
@@ -1074,6 +1077,7 @@ def waterfall_pnl_chart(df):
             gridcolor="#eeeeee",
             color="#888888",
             tickfont=dict(color="#555555", size=11),
+            showticklabels=not _priv,
         ),
         yaxis=dict(
             title=dict(text="P&L (USD)", font=dict(color="#00d4aa")),
@@ -1085,6 +1089,7 @@ def waterfall_pnl_chart(df):
             zerolinecolor="#cccccc",
             zerolinewidth=1,
             range=[y1_min, y1_max],
+            showticklabels=not _priv,
         ),
         showlegend=False,
     )
@@ -1099,6 +1104,7 @@ def risk_position_sizing_chart(df):
     Bubble size = Value USD
     Color = gain_pct (red = loss, green = profit)
     """
+    _priv = is_privacy_on()
     df_plot = df[(df["type"] != "cash") & (df["qty"] > 0)].copy()
     if df_plot.empty:
         return None
@@ -1122,12 +1128,23 @@ def risk_position_sizing_chart(df):
     # sits right, matching bubble color — the old unsigned version put big
     # winners and big losers on the same (right) side, so a quadrant label
     # that assumed "right = loss" could misfire on a large winner.
+    _has_target_hover = (
+        {"hoverinfo": "skip"} if _priv else {"hovertemplate": (
+            "<b>%{text}</b><br>"
+            "P&L: $%{customdata[0]:+,.0f} (%{customdata[1]:+.1f}%)<br>"
+            "Actual: %{customdata[2]:.1f}% vs Target3: %{customdata[3]:.1f}%<br>"
+            "Allocation ratio: %{customdata[4]:.2f}x<br>"
+            "Value: $%{customdata[5]:,.0f}"
+            "<extra></extra>"
+        )}
+    )
+
     fig.add_trace(go.Scatter(
         x=df_has_target["gain_usd"],
         y=df_has_target["ratio"],
         mode="markers+text",
         name="Holdings",
-        text=df_has_target["name"],
+        text=["" for _ in range(len(df_has_target))] if _priv else df_has_target["name"],
         textposition="top center",
         textfont=dict(size=11, family="IBM Plex Mono", color="#333333"),
         marker=dict(
@@ -1144,28 +1161,25 @@ def risk_position_sizing_chart(df):
             df_has_target["ratio"],
             df_has_target["value_usd"],
         )),
-        hovertemplate=(
-            "<b>%{text}</b><br>"
-            "P&L: $%{customdata[0]:+,.0f} (%{customdata[1]:+.1f}%)<br>"
-            "Actual: %{customdata[2]:.1f}% vs Target3: %{customdata[3]:.1f}%<br>"
-            "Allocation ratio: %{customdata[4]:.2f}x<br>"
-            "Value: $%{customdata[5]:,.0f}"
-            "<extra></extra>"
-        ),
+        **_has_target_hover,
     ))
 
     if not df_no_target.empty:
+        _no_target_hover = (
+            {"hoverinfo": "skip"} if _priv
+            else {"hovertemplate": "<b>%{text}</b><br>No Target 3 set<extra></extra>"}
+        )
         fig.add_trace(go.Scatter(
             x=df_no_target["gain_usd"],
             y=[1.0] * len(df_no_target),
             mode="markers+text",
             name="No target set",
-            text=df_no_target["name"],
+            text=["" for _ in range(len(df_no_target))] if _priv else df_no_target["name"],
             textposition="top center",
             textfont=dict(size=10, family="IBM Plex Mono", color="#aaaaaa"),
             marker=dict(size=12, color="#dddddd", opacity=0.5,
                         line=dict(width=1, color="#bbbbbb")),
-            hovertemplate="<b>%{text}</b><br>No Target 3 set<extra></extra>",
+            **_no_target_hover,
         ))
 
     # Real thresholds, not paper corners: y=1.0 is an absolute, meaningful
@@ -1262,6 +1276,7 @@ def risk_position_sizing_chart(df):
             tickprefix="$", tickformat=",.0f",
             zeroline=False,
             range=[x_axis_min, x_axis_max],
+            showticklabels=not _priv,
         ),
         yaxis=dict(
             title="Actual % / Target % 3 (ratio)",
@@ -1270,6 +1285,7 @@ def risk_position_sizing_chart(df):
             ticksuffix="x",
             zeroline=False,
             range=[y_axis_min, y_axis_max],
+            showticklabels=not _priv,
         ),
         legend=dict(
             font=dict(size=11, color="#555555"),
@@ -1282,33 +1298,41 @@ def risk_position_sizing_chart(df):
 
 def portfolio_heatmap(df):
     """Treemap heatmap: size = value_usd, color = gain_pct."""
+    _priv = is_privacy_on()
     df_plot = df[df["type"] != "cash"].copy()
     if df_plot.empty:
         return None
 
     df_plot["color_val"] = df_plot["gain_pct"].clip(-100, 100)
+    # Keep labels real (unique) so treemap boxes stay distinct — only the
+    # rendered text/hover is suppressed below when privacy mode is on.
     df_plot["label"] = df_plot.apply(
         lambda r: f"{r['name']}<br>${r['value_usd']:,.0f}<br>{'+' if r['gain_pct']>=0 else ''}{r['gain_pct']:.1f}%",
         axis=1
+    )
+
+    _heatmap_hover = (
+        {"hoverinfo": "skip"} if _priv else {"hovertemplate": (
+            "<b>%{label}</b><br>"
+            "Value: $%{customdata[2]:,.0f}<br>"
+            "Cost:  $%{customdata[3]:,.0f}<br>"
+            "P&L:   $%{customdata[0]:+,.0f} (%{customdata[1]:+.1f}%)"
+            "<extra></extra>"
+        )}
     )
 
     fig = go.Figure(go.Treemap(
         labels=df_plot["label"],
         parents=[""] * len(df_plot),
         values=df_plot["value_usd"],
+        textinfo="none" if _priv else "label",
         customdata=list(zip(
             df_plot["gain_usd"],
             df_plot["gain_pct"],
             df_plot["value_usd"],
             df_plot["cost_usd"],
         )),
-        hovertemplate=(
-            "<b>%{label}</b><br>"
-            "Value: $%{customdata[2]:,.0f}<br>"
-            "Cost:  $%{customdata[3]:,.0f}<br>"
-            "P&L:   $%{customdata[0]:+,.0f} (%{customdata[1]:+.1f}%)"
-            "<extra></extra>"
-        ),
+        **_heatmap_hover,
         marker=dict(
             colors=df_plot["color_val"],
             colorscale=[
@@ -1352,6 +1376,7 @@ def portfolio_heatmap(df):
 
 def recovery_road_chart(df):
     """Horizontal bar: % needed to recover to break-even (AVG price)."""
+    _priv = is_privacy_on()
     df_plot = df[
         (df["type"] != "cash") &
         (df["price_usd"] > 0) &
@@ -1416,29 +1441,30 @@ def recovery_road_chart(df):
         x=df_plot["chart_x"],
         orientation="h",
         marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
-        hovertext=hover_texts,
-        hoverinfo="text",
+        hovertext=None if _priv else hover_texts,
+        hoverinfo="skip" if _priv else "text",
     ))
 
     # Labels drawn as explicit annotations at each bar's (log-scaled) tip,
     # always showing the TRUE percentage — not bar-native text, which
     # reliably gets squeezed/overlapped on very short bars.
-    for _, row in df_plot.iterrows():
-        pct, x = row["chart_pct"], row["chart_x"]
-        if pct > 0:
-            fig.add_annotation(
-                x=x, y=row["name"], xref="x", yref="y",
-                text=f"+{pct:.0f}%", showarrow=False,
-                font=dict(size=10, family="IBM Plex Mono", color="#555555"),
-                xanchor="left", yanchor="middle", xshift=6,
-            )
-        else:
-            fig.add_annotation(
-                x=x, y=row["name"], xref="x", yref="y",
-                text=f"✅ +{-pct:.1f}%", showarrow=False,
-                font=dict(size=10, family="IBM Plex Mono", color="#00d4aa"),
-                xanchor="right", yanchor="middle", xshift=-6,
-            )
+    if not _priv:
+        for _, row in df_plot.iterrows():
+            pct, x = row["chart_pct"], row["chart_x"]
+            if pct > 0:
+                fig.add_annotation(
+                    x=x, y=row["name"], xref="x", yref="y",
+                    text=f"+{pct:.0f}%", showarrow=False,
+                    font=dict(size=10, family="IBM Plex Mono", color="#555555"),
+                    xanchor="left", yanchor="middle", xshift=6,
+                )
+            else:
+                fig.add_annotation(
+                    x=x, y=row["name"], xref="x", yref="y",
+                    text=f"✅ +{-pct:.1f}%", showarrow=False,
+                    font=dict(size=10, family="IBM Plex Mono", color="#00d4aa"),
+                    xanchor="right", yanchor="middle", xshift=-6,
+                )
 
     # Mirrored milestone gridlines at real % values, each positioned at its
     # log-scaled coordinate — only shown on a side once the data actually
@@ -1459,7 +1485,7 @@ def recovery_road_chart(df):
             fig.add_vline(
                 x=np.log1p(milestone),
                 line_color="#444444", line_width=1, line_dash="dot",
-                annotation_text=f"+{milestone}%",
+                annotation_text=None if _priv else f"+{milestone}%",
                 annotation_position="top",
                 annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
             )
@@ -1468,7 +1494,7 @@ def recovery_road_chart(df):
             fig.add_vline(
                 x=-np.log1p(milestone),
                 line_color="#444444", line_width=1, line_dash="dot",
-                annotation_text=f"-{milestone}%",
+                annotation_text=None if _priv else f"-{milestone}%",
                 annotation_position="top",
                 annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
             )
@@ -1501,6 +1527,7 @@ def recovery_road_chart(df):
         yaxis=dict(
             gridcolor="#eeeeee",
             color="#888888",
+            showticklabels=not _priv,
         ),
         showlegend=False,
         bargap=0.3,
@@ -1516,6 +1543,7 @@ def risk_reward_chart(df, vol_data: dict = None):
     Y = gain_pct (return since purchase).
     Bubble size = portfolio weight (value_usd).
     """
+    _priv = is_privacy_on()
     vol_data = vol_data or {}
 
     # Map holding ticker → vol key
@@ -1574,12 +1602,24 @@ def risk_reward_chart(df, vol_data: dict = None):
         type_label = {"stock": "Stock", "etf": "ETF/BTC/ETH", "crypto": "Crypto"}.get(atype, atype)
         max_val = df_plot["value_usd"].max()
 
+        _rr_hover = (
+            {"hoverinfo": "skip"} if _priv else {"hovertemplate": (
+                "<b>%{text}</b><br>"
+                "Return: %{y:+.1f}%<br>"
+                "30d Vol: %{customdata[3]:.1f}%<br>"
+                "Value: $%{customdata[0]:,.0f}<br>"
+                "P&L: $%{customdata[1]:+,.0f}<br>"
+                "Allocation: %{customdata[2]:.1f}%"
+                "<extra></extra>"
+            )}
+        )
+
         fig.add_trace(go.Scatter(
             x=sub["vol_30d"],
             y=sub["gain_pct"],
             mode="markers+text",
             name=type_label,
-            text=sub["name"],
+            text=["" for _ in range(len(sub))] if _priv else sub["name"],
             textposition="top center",
             textfont=dict(size=11, family="IBM Plex Mono", color="#333333"),
             marker=dict(
@@ -1594,15 +1634,7 @@ def risk_reward_chart(df, vol_data: dict = None):
                 sub["alloc_pct"],
                 sub["vol_30d"],
             )),
-            hovertemplate=(
-                "<b>%{text}</b><br>"
-                "Return: %{y:+.1f}%<br>"
-                "30d Vol: %{customdata[3]:.1f}%<br>"
-                "Value: $%{customdata[0]:,.0f}<br>"
-                "P&L: $%{customdata[1]:+,.0f}<br>"
-                "Allocation: %{customdata[2]:.1f}%"
-                "<extra></extra>"
-            ),
+            **_rr_hover,
         ))
 
     # Quadrant lines
@@ -1686,6 +1718,7 @@ def risk_reward_chart(df, vol_data: dict = None):
             color="#888888",
             ticksuffix="%",
             zeroline=False,
+            showticklabels=not _priv,
         ),
         yaxis=dict(
             title="Return since purchase (%)",
@@ -1693,6 +1726,7 @@ def risk_reward_chart(df, vol_data: dict = None):
             color="#888888",
             ticksuffix="%",
             zeroline=False,
+            showticklabels=not _priv,
         ),
         legend=dict(
             font=dict(size=11, color="#555555"),
@@ -1761,6 +1795,7 @@ def pnl_line_chart(dates, portfolio_values, total_cost):
     if dates is None or portfolio_values is None:
         return None
 
+    _priv = is_privacy_on()
     values = list(portfolio_values.values)
     date_list = list(dates)
     cost_line = [total_cost] * len(values)
@@ -1785,6 +1820,16 @@ def pnl_line_chart(dates, portfolio_values, total_cost):
     drawdowns = [(v - total_cost) / total_cost * 100 for v in values]
     drawdown_signs = ["+" if d >= 0 else "" for d in drawdowns]
 
+    _portfolio_hover = (
+        {"hoverinfo": "skip"} if _priv else {"hovertemplate": (
+            "%{x|%b %d, %Y}<br>"
+            "Value: $%{y:,.0f}<br>"
+            "P&L: %{customdata[1]}<br>"
+            "vs Cost: %{customdata[0]}"
+            "<extra></extra>"
+        )}
+    )
+
     # Line portfolio value
     fig.add_trace(go.Scatter(
         x=date_list,
@@ -1795,27 +1840,23 @@ def pnl_line_chart(dates, portfolio_values, total_cost):
             [f"{s}{d:.1f}%" for s, d in zip(drawdown_signs, drawdowns)],
             [f"${v - total_cost:+,.0f}" for v in values],
         )),
-        hovertemplate=(
-            "%{x|%b %d, %Y}<br>"
-            "Value: $%{y:,.0f}<br>"
-            "P&L: %{customdata[1]}<br>"
-            "vs Cost: %{customdata[0]}"
-            "<extra></extra>"
-        ),
+        **_portfolio_hover,
     ))
 
-    # Line cost basis
+    # Line cost basis — legend label is the commonly-overlooked spot: never
+    # embed the dollar figure in it when privacy mode is on.
+    _cost_hover = {"hoverinfo": "skip"} if _priv else {"hovertemplate": "Cost: $%{y:,.0f}<extra></extra>"}
     fig.add_trace(go.Scatter(
         x=date_list, y=cost_line,
-        name=f"Cost Basis (${total_cost:,.0f})",
+        name="Cost Basis" if _priv else f"Cost Basis (${total_cost:,.0f})",
         line=dict(color="#ffffff", width=1.5, dash="dash"),
-        hovertemplate="Cost: $%{y:,.0f}<extra></extra>",
+        **_cost_hover,
     ))
 
     fig.add_annotation(
         x=date_list[0],
         y=total_cost,
-        text=f"Cost Basis: ${total_cost:,.0f}",
+        text="Cost Basis" if _priv else f"Cost Basis: ${total_cost:,.0f}",
         showarrow=False,
         font=dict(size=12, color="#ffffff", family="IBM Plex Mono"),
         bgcolor="rgba(40,40,40,0.85)",
@@ -1852,6 +1893,7 @@ def pnl_line_chart(dates, portfolio_values, total_cost):
             tickprefix="$",
             tickformat=",.0f",
             range=[min_val, max_val],  # zoom in — don't start from 0
+            showticklabels=not _priv,
         ),
         legend=dict(
             font=dict(size=11, color="#cccccc"),
@@ -1868,15 +1910,16 @@ def pnl_line_chart(dates, portfolio_values, total_cost):
     pnl_color = "#00d4aa" if current_pnl >= 0 else "#ff6b35"
     pnl_pct   = current_pnl / total_cost * 100 if total_cost > 0 else 0
 
-    fig.add_annotation(
-        x=date_list[-1],
-        y=current_val,
-        text=f"  {pnl_sign}${current_pnl:,.0f} ({pnl_sign}{pnl_pct:.1f}%)",
-        showarrow=False,
-        font=dict(size=12, color=pnl_color, family="IBM Plex Mono"),
-        xanchor="left",
-        yanchor="middle",
-    )
+    if not _priv:
+        fig.add_annotation(
+            x=date_list[-1],
+            y=current_val,
+            text=f"  {pnl_sign}${current_pnl:,.0f} ({pnl_sign}{pnl_pct:.1f}%)",
+            showarrow=False,
+            font=dict(size=12, color=pnl_color, family="IBM Plex Mono"),
+            xanchor="left",
+            yanchor="middle",
+        )
 
     return fig
 
@@ -1899,6 +1942,7 @@ def pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data):
     if dates is None or portfolio_values is None:
         return None
 
+    _priv = is_privacy_on()
     values = list(portfolio_values.values)
     date_list = list(dates)
     base = values[0]
@@ -1911,7 +1955,8 @@ def pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data):
         x=date_list, y=port_pct,
         name="My Portfolio",
         line=dict(color="#ff6b35", width=3),
-        hovertemplate='%{x|%b %d}<br>Portfolio: %{y:+.1f}%<extra></extra>',
+        hoverinfo="skip" if _priv else None,
+        hovertemplate=None if _priv else '%{x|%b %d}<br>Portfolio: %{y:+.1f}%<extra></extra>',
         fill='tozeroy',
         fillcolor='rgba(255,107,53,0.08)',
     ))
@@ -1926,7 +1971,8 @@ def pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data):
                 x=common_dates, y=btc_pct,
                 name="Bitcoin",
                 line=dict(color="#f7931a", width=1.5),
-                hovertemplate='%{x|%b %d}<br>BTC: %{y:+.1f}%<extra></extra>',
+                hoverinfo="skip" if _priv else None,
+                hovertemplate=None if _priv else '%{x|%b %d}<br>BTC: %{y:+.1f}%<extra></extra>',
             ))
 
     if sp500_data is not None:
@@ -1939,7 +1985,8 @@ def pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data):
                 x=common_dates, y=sp_pct,
                 name="S&P 500",
                 line=dict(color="#4a9eff", width=1.5),
-                hovertemplate='%{x|%b %d}<br>SPY: %{y:+.1f}%<extra></extra>',
+                hoverinfo="skip" if _priv else None,
+                hovertemplate=None if _priv else '%{x|%b %d}<br>SPY: %{y:+.1f}%<extra></extra>',
             ))
 
     if gold_data is not None:
@@ -1952,7 +1999,8 @@ def pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data):
                 x=common_dates, y=gold_pct,
                 name="Gold",
                 line=dict(color="#ffd700", width=1.5),
-                hovertemplate='%{x|%b %d}<br>Gold: %{y:+.1f}%<extra></extra>',
+                hoverinfo="skip" if _priv else None,
+                hovertemplate=None if _priv else '%{x|%b %d}<br>Gold: %{y:+.1f}%<extra></extra>',
             ))
 
     fig.add_hline(y=0, line_color="#555555", line_width=1)
@@ -1967,7 +2015,7 @@ def pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data):
         height=360,
         hovermode='x unified',
         xaxis=dict(gridcolor="#1e3a5f", color="#4a7a9b", showgrid=False),
-        yaxis=dict(gridcolor="#222222", color="#4a7a9b", ticksuffix="%"),
+        yaxis=dict(gridcolor="#222222", color="#4a7a9b", ticksuffix="%", showticklabels=not _priv),
         legend=dict(
             font=dict(size=11, color="#cccccc"),
             bgcolor="rgba(0,0,0,0)",
@@ -2245,8 +2293,7 @@ def sidebar_editor(portfolio, prices):
     for h in _sorted_holdings:
         tkr = h["ticker"].upper()
         _dot = SIDEBAR_DOT.get(h.get("type", "crypto"), "⚪")
-        with st.sidebar.expander(f"{_dot}  {h['ticker']}", expanded=False,
-                                  key=f"exp_{tkr}_{is_privacy_on()}"):
+        with st.sidebar.expander(f"{_dot}  {h['ticker']}", expanded=False):
             if h.get("type") == "cash":
                 usdcad_rate = prices.get("USDCAD", portfolio.get("usd_cad_rate", 1.38))
 
@@ -2264,10 +2311,14 @@ def sidebar_editor(portfolio, prices):
 
                 _current_cash = float(h["qty"])
                 st.caption(f"Current cash: {mask(f'${_current_cash:,.2f}')}")
-                st.number_input("Add Amount (USD)", min_value=0.0, format="%.2f",
-                                key=f"v_usd_{tkr}", on_change=_on_usd_change)
-                st.number_input("Add Amount (CAD)", min_value=0.0, format="%.2f",
-                                key=f"v_cad_{tkr}", on_change=_on_cad_change)
+                if is_privacy_on():
+                    st.text_input("Add Amount (USD)", value="••••", disabled=True, key=f"v_usd_disp_{tkr}")
+                    st.text_input("Add Amount (CAD)", value="••••", disabled=True, key=f"v_cad_disp_{tkr}")
+                else:
+                    st.number_input("Add Amount (USD)", min_value=0.0, format="%.2f",
+                                    key=f"v_usd_{tkr}", on_change=_on_usd_change)
+                    st.number_input("Add Amount (CAD)", min_value=0.0, format="%.2f",
+                                    key=f"v_cad_{tkr}", on_change=_on_cad_change)
 
                 if st.button("💵 Add Cash", key=f"save_cash_{tkr}"):
                     _add_amount = st.session_state[f"v_usd_{tkr}"]
@@ -2310,10 +2361,14 @@ def sidebar_editor(portfolio, prices):
                 def _on_wd_cad_change(tkr=tkr, rate=usdcad_rate):
                     st.session_state[f"wd_usd_{tkr}"] = st.session_state[f"wd_cad_{tkr}"] / rate
 
-                st.number_input("Withdraw Amount (USD)", min_value=0.0, format="%.2f",
-                                key=f"wd_usd_{tkr}", on_change=_on_wd_usd_change)
-                st.number_input("Withdraw Amount (CAD)", min_value=0.0, format="%.2f",
-                                key=f"wd_cad_{tkr}", on_change=_on_wd_cad_change)
+                if is_privacy_on():
+                    st.text_input("Withdraw Amount (USD)", value="••••", disabled=True, key=f"wd_usd_disp_{tkr}")
+                    st.text_input("Withdraw Amount (CAD)", value="••••", disabled=True, key=f"wd_cad_disp_{tkr}")
+                else:
+                    st.number_input("Withdraw Amount (USD)", min_value=0.0, format="%.2f",
+                                    key=f"wd_usd_{tkr}", on_change=_on_wd_usd_change)
+                    st.number_input("Withdraw Amount (CAD)", min_value=0.0, format="%.2f",
+                                    key=f"wd_cad_{tkr}", on_change=_on_wd_cad_change)
 
                 if st.button("💸 Withdraw Cash", key=f"withdraw_cash_{tkr}"):
                     _wd_amount = st.session_state[f"wd_usd_{tkr}"]
@@ -2369,25 +2424,34 @@ def sidebar_editor(portfolio, prices):
                 price = prices.get(h["ticker"], 0)
 
                 # ── Input 1: Quantity ──
-                qty = st.number_input(
-                    "Quantity",
-                    value=float(h["qty"]),
-                    min_value=0.0,
-                    key=f"qty_{tkr}",
-                    format="%.4f",
-                )
+                if is_privacy_on():
+                    st.text_input("Quantity", value="••••", disabled=True, key=f"qty_disp_{tkr}")
+                    qty = float(h["qty"])
+                else:
+                    qty = st.number_input(
+                        "Quantity",
+                        value=float(h["qty"]),
+                        min_value=0.0,
+                        key=f"qty_{tkr}",
+                        format="%.4f",
+                    )
 
                 # ── Input 2: Total Cost = money you actually paid ──
                 # Default = saved qty × saved acb (not market value)
                 default_cost = round(float(h["qty"]) * float(h["acb_usd"]), 2)
-                total_cost = st.number_input(
-                    "Total Cost (USD)",
-                    value=default_cost,
-                    min_value=0.0,
-                    key=f"v_{tkr}",
-                    format="%.2f",
-                    help="Total money you paid to buy this position",
-                )
+                if is_privacy_on():
+                    st.text_input("Total Cost (USD)", value="••••", disabled=True, key=f"v_disp_{tkr}",
+                                  help="Total money you paid to buy this position")
+                    total_cost = default_cost
+                else:
+                    total_cost = st.number_input(
+                        "Total Cost (USD)",
+                        value=default_cost,
+                        min_value=0.0,
+                        key=f"v_{tkr}",
+                        format="%.2f",
+                        help="Total money you paid to buy this position",
+                    )
 
                 # ── Auto-calculate AVG Price ──
                 if qty > 0 and total_cost > 0:
@@ -2452,7 +2516,11 @@ def sidebar_editor(portfolio, prices):
                     new_avg_preview = (_saved_qty * _saved_acb + buy_qty * buy_price) / new_qty_preview if new_qty_preview > 0 else _saved_acb
 
                     _buy_total_preview = mask(f"${buy_price * buy_qty:,.2f}")
+                    _new_qty_preview_text = mask(f"{new_qty_preview:.4f}")
+                    _new_avg_preview_text = mask(f"${new_avg_preview:,.4f}")
                     st.markdown(f"<span style='color:#cccccc;font-size:12px;'>• Total Cost: <b>{_buy_total_preview}</b></span>", unsafe_allow_html=True)
+                    st.markdown(f"<span style='color:#cccccc;font-size:12px;'>• New Quantity: <b>{_new_qty_preview_text}</b></span>", unsafe_allow_html=True)
+                    st.markdown(f"<span style='color:#cccccc;font-size:12px;'>• New Avg Price: <b>{_new_avg_preview_text}</b></span>", unsafe_allow_html=True)
 
                     buy_date     = st.date_input("Date", value=datetime.now().date(),
                                                   key=f"buy_date_{tkr}")
@@ -3946,10 +4014,10 @@ def main():
 """, unsafe_allow_html=True)
 
     # ── Fetch prices ──
-    col_ref, col_privacy, col_btn = st.columns([5, 1, 1])
+    col_spacer, col_privacy, col_btn = st.columns([6, 1, 1])
     with col_privacy:
         _privacy_on = st.session_state["privacy_mode"]
-        if st.button("👁‍🗨" if _privacy_on else "👁",
+        if st.button("👁‍🗨 Show" if _privacy_on else "👁 Hide",
                      help="Toggle privacy mode (hide personal figures)"):
             st.session_state["privacy_mode"] = not _privacy_on
             st.rerun()
@@ -4419,68 +4487,53 @@ def main():
             _vol_data = {}
 
     # Row 1: Pie + Risk/Reward
+    # Charts always render — when privacy mode is on, each chart function
+    # strips its own asset names / dollar figures / percentages internally
+    # (see is_privacy_on() branches inside pie_chart, risk_reward_chart, etc.)
     ch1, ch2 = st.columns(2)
     with ch1:
-        if is_privacy_on():
-            st.markdown(privacy_chart_placeholder(480), unsafe_allow_html=True)
-        else:
-            try:
-                st.plotly_chart(pie_chart(df), use_container_width=True,
-                                key="alloc_pie_v2")
-            except Exception as e:
-                st.caption(f"Chart unavailable: {e}")
+        try:
+            st.plotly_chart(pie_chart(df), use_container_width=True,
+                            key="alloc_pie_v2")
+        except Exception as e:
+            st.caption(f"Chart unavailable: {e}")
     with ch2:
-        if is_privacy_on():
-            st.markdown(privacy_chart_placeholder(460), unsafe_allow_html=True)
-        else:
-            try:
-                st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
-                                use_container_width=True,
-                                key="alloc_rr_v2")
-            except Exception as e:
-                st.caption(f"Risk/Reward error: {e}")
+        try:
+            st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
+                            use_container_width=True,
+                            key="alloc_rr_v2")
+        except Exception as e:
+            st.caption(f"Risk/Reward error: {e}")
 
     # Row 2: Heatmap (left) + Recovery Road (right)
     ch3, ch4 = st.columns(2)
     with ch3:
-        if is_privacy_on():
-            st.markdown(privacy_chart_placeholder(440), unsafe_allow_html=True)
-        else:
-            try:
-                st.plotly_chart(portfolio_heatmap(df),
-                                use_container_width=True, key="alloc_heatmap_v1")
-            except Exception as e:
-                st.caption(f"Heatmap error: {e}")
+        try:
+            st.plotly_chart(portfolio_heatmap(df),
+                            use_container_width=True, key="alloc_heatmap_v1")
+        except Exception as e:
+            st.caption(f"Heatmap error: {e}")
     with ch4:
-        if is_privacy_on():
-            st.markdown(privacy_chart_placeholder(420), unsafe_allow_html=True)
-        else:
-            try:
-                st.plotly_chart(recovery_road_chart(df),
-                                use_container_width=True, key="alloc_recovery_v1")
-            except Exception as e:
-                st.caption(f"Recovery road error: {e}")
+        try:
+            st.plotly_chart(recovery_road_chart(df),
+                            use_container_width=True, key="alloc_recovery_v1")
+        except Exception as e:
+            st.caption(f"Recovery road error: {e}")
 
     # Row 3: Waterfall (left) + Risk Position Sizing (right)
     ch5, ch6 = st.columns(2)
     with ch5:
-        if is_privacy_on():
-            st.markdown(privacy_chart_placeholder(440), unsafe_allow_html=True)
-        else:
-            try:
-                st.plotly_chart(waterfall_pnl_chart(df),
-                                use_container_width=True, key="alloc_wf_v2")
-            except Exception as e:
-                st.caption(f"Waterfall error: {e}")
+        try:
+            st.plotly_chart(waterfall_pnl_chart(df),
+                            use_container_width=True, key="alloc_wf_v2")
+        except Exception as e:
+            st.caption(f"Waterfall error: {e}")
     with ch6:
-        if is_privacy_on():
-            st.markdown(privacy_chart_placeholder(440), unsafe_allow_html=True)
-        else:
-            try:
-                st.plotly_chart(risk_position_sizing_chart(df),
-                                use_container_width=True, key="alloc_risk_pos_v1")
-            except Exception as e:
-                st.caption(f"Risk position chart error: {e}")
+        try:
+            st.plotly_chart(risk_position_sizing_chart(df),
+                            use_container_width=True, key="alloc_risk_pos_v1")
+        except Exception as e:
+            st.caption(f"Risk position chart error: {e}")
 
     # ── PnL History ──
     st.markdown('<div class="section-title">📈 PnL History (30 Days)</div>',
@@ -4497,20 +4550,14 @@ def main():
     col_chart1, col_chart2 = st.columns(2)
 
     with col_chart1:
-        if is_privacy_on():
-            st.markdown(privacy_chart_placeholder(340), unsafe_allow_html=True)
-        else:
-            fig1 = pnl_line_chart(dates, portfolio_values, total_cost)
-            if fig1:
-                st.plotly_chart(fig1, use_container_width=True)
+        fig1 = pnl_line_chart(dates, portfolio_values, total_cost)
+        if fig1:
+            st.plotly_chart(fig1, use_container_width=True)
 
     with col_chart2:
-        if is_privacy_on():
-            st.markdown(privacy_chart_placeholder(360), unsafe_allow_html=True)
-        else:
-            fig2 = pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data)
-            if fig2:
-                st.plotly_chart(fig2, use_container_width=True)
+        fig2 = pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data)
+        if fig2:
+            st.plotly_chart(fig2, use_container_width=True)
 
     # ── Auto-refresh ──
     auto = st.checkbox("⏱ Auto-refresh every 60 seconds", value=False)
