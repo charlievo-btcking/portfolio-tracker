@@ -950,8 +950,7 @@ def waterfall_pnl_chart(df):
                .sort_values("gain_usd", ascending=True)
                .reset_index(drop=True))
 
-    bar_colors   = [mask_color("#00d4aa" if v >= 0 else "#ff6b35") for v in df_plot["gain_usd"]]
-    label_colors = [mask_color("#00a37a" if v >= 0 else "#c2410c") for v in df_plot["gain_usd"]]
+    bar_colors = [mask_color("#00d4aa" if v >= 0 else "#ff6b35") for v in df_plot["gain_usd"]]
     labels = ([""] * len(df_plot) if _priv else [
         f"{'+' if v >= 0 else ''}${v:,.0f} ({'+' if p >= 0 else ''}{p:.1f}%)"
         for v, p in zip(df_plot["gain_usd"], df_plot["gain_pct"])
@@ -961,6 +960,12 @@ def waterfall_pnl_chart(df):
 
     _bar_hover = {"hoverinfo": "skip"} if _priv else {"hovertemplate": "<b>%{y}</b><br>P&L: %{text}<extra></extra>"}
 
+    # Labels forced INSIDE each bar (was "outside") — on a narrow phone
+    # screen, "outside" text for a negative bar gets pushed further left,
+    # past the bar's tip, straight into the y-axis ticker names (that's
+    # what was overlapping "PENGU"/"ETHA"/etc.). Inside text always stays
+    # between 0 and the bar's own tip, so it can never reach the y-axis no
+    # matter how narrow the plot gets. White reads on both bar colors.
     fig.add_trace(go.Bar(
         y=df_plot["name"],
         x=df_plot["gain_usd"],
@@ -968,9 +973,9 @@ def waterfall_pnl_chart(df):
         name="P&L (USD)",
         marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
         text=labels,
-        textposition="outside",
-        textfont=dict(size=10, family="IBM Plex Mono", color=label_colors),
-        cliponaxis=False,  # don't hard-clip outside labels at the plot edge
+        textposition="inside",
+        insidetextanchor="end",
+        textfont=dict(size=9, family="IBM Plex Mono", color="#ffffff"),
         **_bar_hover,
     ))
 
@@ -1012,7 +1017,7 @@ def waterfall_pnl_chart(df):
         paper_bgcolor="#ffffff",
         plot_bgcolor="#fafafa",
         font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=60, b=40, l=80, r=100),
+        margin=dict(t=60, b=40, l=80, r=40),
         height=max(380, len(df_plot) * 38 + 80),
         bargap=0.3,
         xaxis=dict(
