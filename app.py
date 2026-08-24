@@ -2254,6 +2254,126 @@ def generate_holdings_table(display_df, df):
     return html
 
 
+def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
+    """RENDER-ONLY. Single HTML <table> for the Trade Journal — same
+    STRUCTURE as generate_holdings_table() (one <table>/<thead>/<tbody>,
+    one scroll container, dropped into components.html()) so header and
+    rows scroll together as one block on mobile instead of each row
+    scrolling independently. Colors/fonts/padding are the Trade Journal's
+    existing light theme values, not Holdings' dark theme — pure scroll
+    fix, no restyle, no other behavior change.
+
+    Pure function: takes data in, returns an HTML string. Never calls
+    save_portfolio(), never writes to portfolio.json or the Google Sheet,
+    never assigns to portfolio["trades"]/["holdings"], never mutates
+    journal_rows/prices or any other argument — only reads from them.
+    `calc_pnl` is the caller's existing P&L calculator, invoked as-is.
+    """
+    STRATEGY_COLOR = {
+        "dca":         "#4a9eff",
+        "rebalance":   "#f7931a",
+        "momentum":    "#ab47bc",
+        "fundamental": "#00d4aa",
+        "other":       "#888888",
+    }
+
+    TH = ("padding:8px 10px; border:1px solid #e0e0e0; font-size:11px; "
+          "font-family:'IBM Plex Mono',monospace; background:#f5f5f5; "
+          "color:#1a1a1a; font-weight:600; white-space:nowrap;")
+
+    COLGROUP = (
+        '<colgroup>'
+        '<col style="width:120px">'   # Date
+        '<col style="width:100px">'   # Ticker
+        '<col style="width:90px">'    # Action
+        '<col style="width:100px">'   # Qty
+        '<col style="width:130px">'   # Price (USD)
+        '<col style="width:130px">'   # Total (USD)
+        '<col style="width:150px">'   # P&L (USD)
+        '<col style="width:120px">'   # Strategy
+        '<col style="width:110px">'   # Funding
+        '</colgroup>'
+    )
+
+    html = (
+        "<style>"
+        "@media (max-width: 768px) {"
+        "  .tj-table-wrap { overflow-x: auto !important; -webkit-overflow-scrolling: touch !important; }"
+        "  .tj-table-wrap table { min-width: 1050px !important; }"
+        "}"
+        "</style>"
+        '<div class="tj-table-wrap" style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;">'
+        '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:12px;table-layout:fixed;">'
+        + COLGROUP +
+        '<thead><tr>'
+        f'<th style="{TH} text-align:left;">Date</th>'
+        f'<th style="{TH} text-align:left;">Ticker</th>'
+        f'<th style="{TH} text-align:left;">Action</th>'
+        f'<th style="{TH} text-align:right;">Qty</th>'
+        f'<th style="{TH} text-align:right;">Price (USD)</th>'
+        f'<th style="{TH} text-align:right;">Total (USD)</th>'
+        f'<th style="{TH} text-align:right;">P&amp;L (USD)</th>'
+        f'<th style="{TH} text-align:left;">Strategy</th>'
+        f'<th style="{TH} text-align:left;">Funding</th>'
+        '</tr></thead><tbody>'
+    )
+
+    for idx, t in enumerate(journal_rows):
+        row_bg = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
+        TD = (f"padding:8px 10px; border:1px solid #e0e0e0; font-size:12px; "
+              f"font-family:'IBM Plex Mono',monospace; background:{row_bg}; color:#1a1a1a;")
+
+        if t["action"] == "BUY":
+            action_html = '<span style="background:#d4f5ee;color:#007a5e;padding:2px 8px;border-radius:4px;font-weight:600;">BUY</span>'
+        else:
+            action_html = '<span style="background:#ffe0d4;color:#cc3300;padding:2px 8px;border-radius:4px;font-weight:600;">SELL</span>'
+
+        strat = t.get("strategy", "other")
+        strat_color = STRATEGY_COLOR.get(strat, "#888888")
+        strat_html = f'<span style="color:{strat_color};">{strat}</span>'
+
+        funding = t.get("funding", "cash") or "cash"
+        funding_html = (
+            '<span style="color:#00d4aa;">💰 cash</span>' if funding == "cash"
+            else '<span style="color:#ab47bc;">🌐 external</span>'
+        )
+
+        pnl_usd, pnl_pct = calc_pnl(t, prices)
+        if pnl_usd is None:
+            pnl_html = f'<td style="{TD} text-align:right; color:#999;">—</td>'
+        else:
+            # Same green/red as the Trade Journal's current P&L column
+            pnl_color = mask_color("#00d4aa" if pnl_usd >= 0 else "#ff6b35")
+            pnl_sign  = "+" if pnl_usd >= 0 else "-"
+            pnl_text  = f"{pnl_sign}${abs(pnl_usd):,.2f}"
+            if pnl_pct is not None:
+                pct_sign = "+" if pnl_pct >= 0 else "-"
+                pnl_text += f" ({pct_sign}{abs(pnl_pct):.1f}%)"
+            pnl_html = f'<td style="{TD} text-align:right; color:{pnl_color}; font-weight:600;">{mask(pnl_text)}</td>'
+
+        _qty_str    = f'{t["qty"]:.4f}'
+        _total_str  = f'${t["total_usd"]:,.2f}'
+        _qty_text   = mask(_qty_str)
+        _total_text = mask(_total_str)
+
+        html += (
+            '<tr>'
+            f'<td style="{TD} text-align:left;">{t["date"]}</td>'
+            f'<td style="{TD} text-align:left; font-weight:700;">{t["ticker"]}</td>'
+            f'<td style="{TD} text-align:left;">{action_html}</td>'
+            f'<td style="{TD} text-align:right;">{_qty_text}</td>'
+            f'<td style="{TD} text-align:right;">${t["price_usd"]:,.4f}</td>'
+            f'<td style="{TD} text-align:right;">{_total_text}</td>'
+            + pnl_html +
+            f'<td style="{TD} text-align:left;">{strat_html}</td>'
+            f'<td style="{TD} text-align:left;">{funding_html}</td>'
+            '</tr>'
+        )
+
+    html += "</tbody></table></div>"
+    return html
+
+
 def make_trade_record(ticker, action, qty, price_usd, date, strategy,
                        notes="", emotion="neutral", fees_usd=0.0, realized_pnl=None,
                        funding="cash"):
@@ -4406,6 +4526,19 @@ def main():
                 f'<td style="{TD} text-align:left;">{funding_html}</td>'
                 f'</tr></tbody></table></div>'
             )
+
+        # ── Single-table version (scroll fix only, everything else unchanged) ──
+        # RENDER-ONLY, purely additive: reads journal_rows/prices only, calls
+        # no storage write of any kind. Does not touch, replace, or move the
+        # existing per-row block / delete button below.
+        _tj_table_html = generate_trade_journal_table_light(journal_rows, prices, _trade_pnl)
+        _tj_table_height = 52 + (len(journal_rows) * 57)
+        components.html(_tj_table_html, height=_tj_table_height, scrolling=False)
+        st.markdown(
+            '<style>iframe{display:block;}</style>'
+            '<div style="margin-top:-2rem;"></div>',
+            unsafe_allow_html=True,
+        )
 
         c_head, c_spacer = st.columns([18, 1])
         with c_head:
