@@ -2342,8 +2342,9 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
         if pnl_usd is None:
             pnl_html = f'<td style="{TD} text-align:right; color:#999;">—</td>'
         else:
-            # Same green/red as the Trade Journal's current P&L column
-            pnl_color = mask_color("#00d4aa" if pnl_usd >= 0 else "#ff6b35")
+            # Darker than the app's usual #00d4aa/#ff6b35 — those read as
+            # too light/low-contrast against this table's white background.
+            pnl_color = mask_color("#059669" if pnl_usd >= 0 else "#c2410c")
             pnl_sign  = "+" if pnl_usd >= 0 else "-"
             pnl_text  = f"{pnl_sign}${abs(pnl_usd):,.2f}"
             if pnl_pct is not None:
