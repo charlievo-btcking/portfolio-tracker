@@ -939,33 +939,32 @@ def build_holdings_df(holdings, prices, usdcad):
 
 # ─── Charts ───────────────────────────────────────────────────────────────────
 def waterfall_pnl_chart(df):
-    """P&L bars sorted high to low + Target % 1/2/3 diamonds on right Y axis."""
+    """Horizontal P&L bars, sorted high to low (most profitable at top) —
+    same style as Recovery Road/Current Return: ticker names read normally
+    instead of needing a rotated x-axis, easier to scan top to bottom."""
     _priv = is_privacy_on()
+    # Ascending so the largest P&L ends up at the TOP — Plotly draws the
+    # first y-category at the bottom of a category axis.
     df_plot = (df[df["type"] != "cash"]
                .copy()
-               .sort_values("gain_usd", ascending=False)
+               .sort_values("gain_usd", ascending=True)
                .reset_index(drop=True))
 
-    bar_colors  = ["#00d4aa" if v >= 0 else "#ff6b35" for v in df_plot["gain_usd"]]
-    label_colors = ["#00a37a" if v >= 0 else "#c2410c" for v in df_plot["gain_usd"]]
-    # Two lines ($ then %, same convention as the Holdings table/Trade
-    # Journal P&L cells) instead of one long line — keeps each label's
-    # horizontal width close to the old $-only version so labels don't
-    # collide between adjacent bars when there are many holdings.
+    bar_colors   = [mask_color("#00d4aa" if v >= 0 else "#ff6b35") for v in df_plot["gain_usd"]]
+    label_colors = [mask_color("#00a37a" if v >= 0 else "#c2410c") for v in df_plot["gain_usd"]]
     labels = ([""] * len(df_plot) if _priv else [
-        f"{'+' if v >= 0 else ''}${v:,.0f}<br>({'+' if p >= 0 else ''}{p:.1f}%)"
+        f"{'+' if v >= 0 else ''}${v:,.0f} ({'+' if p >= 0 else ''}{p:.1f}%)"
         for v, p in zip(df_plot["gain_usd"], df_plot["gain_pct"])
     ])
 
     fig = go.Figure()
 
-    _bar_hover = {"hoverinfo": "skip"} if _priv else {"hovertemplate": "<b>%{x}</b><br>P&L: %{text}<extra></extra>"}
+    _bar_hover = {"hoverinfo": "skip"} if _priv else {"hovertemplate": "<b>%{y}</b><br>P&L: %{text}<extra></extra>"}
 
-    # ── P&L bars ── label color matches the bar's own sign color (was flat
-    # grey) so the $ and % figure reads as visually tied to its bar.
     fig.add_trace(go.Bar(
-        x=df_plot["name"],
-        y=df_plot["gain_usd"],
+        y=df_plot["name"],
+        x=df_plot["gain_usd"],
+        orientation="h",
         name="P&L (USD)",
         marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
         text=labels,
@@ -974,26 +973,21 @@ def waterfall_pnl_chart(df):
         **_bar_hover,
     ))
 
-    # Zero line
-    fig.add_hline(y=0, line_color="#aaaaaa", line_width=1,
-                  line_dash="dot", yref="y")
-
-    min_pnl = df_plot["gain_usd"].min()
-    max_pnl = df_plot["gain_usd"].max()
-    # Slightly more padding than before (0.15→0.2, 0.2→0.25) — labels are
-    # now two lines ($ + %) instead of one, so they need a bit more room.
-    pnl_padding = abs(min_pnl) * 0.2
-    y1_min = min_pnl - pnl_padding
-    y1_max = max(max_pnl * 0.3, abs(y1_min) * 0.25)
+    _zero_line_kwargs = {} if _priv else dict(
+        annotation_text="$0", annotation_position="top",
+        annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
+    )
+    fig.add_vline(x=0, line_color="#999999", line_width=1.5, **_zero_line_kwargs)
 
     total_pnl  = df_plot["gain_usd"].sum()
     sign       = "+" if total_pnl >= 0 else ""
     pnl_color  = "#00d4aa" if total_pnl >= 0 else "#ff6b35"
+    _total_text = "••••" if _priv else f"{sign}${total_pnl:,.0f}"
 
-    _title_text = "P&L by Asset" if _priv else (
+    _title_text = (
         f"P&L by Asset  "
-        f"<span style='font-size:12px;color:{pnl_color};'>"
-        f"Total P&L: {sign}${total_pnl:,.0f}</span>"
+        f"<span style='font-size:12px;color:{'#888' if _priv else pnl_color};'>"
+        f"Total P&L: {_total_text}</span>"
     )
 
     fig.update_layout(
@@ -1007,26 +1001,21 @@ def waterfall_pnl_chart(df):
         paper_bgcolor="#ffffff",
         plot_bgcolor="#fafafa",
         font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=60, b=90, l=80, r=40),
-        height=440,
-        bargap=0.35,
+        margin=dict(t=60, b=40, l=80, r=100),
+        height=max(380, len(df_plot) * 38 + 80),
+        bargap=0.3,
         xaxis=dict(
-            tickangle=-35,
+            title="P&L (USD)",
             gridcolor="#eeeeee",
             color="#888888",
-            tickfont=dict(color="#555555", size=11),
+            tickprefix="$",
+            tickformat=",.0f",
+            zeroline=False,
             showticklabels=not _priv,
         ),
         yaxis=dict(
-            title=dict(text="P&L (USD)", font=dict(color="#00d4aa")),
-            tickfont=dict(color="#00d4aa"),
-            tickprefix="$",
-            tickformat=",.0f",
             gridcolor="#eeeeee",
-            zeroline=True,
-            zerolinecolor="#cccccc",
-            zerolinewidth=1,
-            range=[y1_min, y1_max],
+            color="#888888",
             showticklabels=not _priv,
         ),
         showlegend=False,
