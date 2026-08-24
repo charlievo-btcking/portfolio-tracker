@@ -4571,18 +4571,26 @@ def main():
         except Exception:
             _vol_data = {}
 
-    # Row 1: Cost vs Value — replaces the old pie charts entirely.
+    # Row 1: Cost vs Value + Heatmap
     # Charts always render — when privacy mode is on, each chart function
     # strips its own asset names / dollar figures / percentages internally
     # (see is_privacy_on() branches inside cost_vs_value_chart, risk_reward_chart, etc.)
-    try:
-        _cv_fig = cost_vs_value_chart(df)
-        if _cv_fig:
-            st.plotly_chart(_cv_fig, use_container_width=True, key="alloc_cost_value_v1")
-    except Exception as e:
-        st.caption(f"Cost vs Value error: {e}")
+    ch1, ch2 = st.columns(2)
+    with ch1:
+        try:
+            _cv_fig = cost_vs_value_chart(df)
+            if _cv_fig:
+                st.plotly_chart(_cv_fig, use_container_width=True, key="alloc_cost_value_v1")
+        except Exception as e:
+            st.caption(f"Cost vs Value error: {e}")
+    with ch2:
+        try:
+            st.plotly_chart(portfolio_heatmap(df),
+                            use_container_width=True, key="alloc_heatmap_v1")
+        except Exception as e:
+            st.caption(f"Heatmap error: {e}")
 
-    # Row 2: Risk/Reward + Heatmap
+    # Row 2: Risk/Reward + Recovery Road
     ch3, ch4 = st.columns(2)
     with ch3:
         try:
@@ -4593,32 +4601,25 @@ def main():
             st.caption(f"Risk/Reward error: {e}")
     with ch4:
         try:
-            st.plotly_chart(portfolio_heatmap(df),
-                            use_container_width=True, key="alloc_heatmap_v1")
-        except Exception as e:
-            st.caption(f"Heatmap error: {e}")
-
-    # Row 3: Recovery Road + Waterfall
-    ch5, ch6 = st.columns(2)
-    with ch5:
-        try:
             st.plotly_chart(recovery_road_chart(df),
                             use_container_width=True, key="alloc_recovery_v1")
         except Exception as e:
             st.caption(f"Recovery road error: {e}")
-    with ch6:
+
+    # Row 3: Waterfall + Risk Position Sizing
+    ch5, ch6 = st.columns(2)
+    with ch5:
         try:
             st.plotly_chart(waterfall_pnl_chart(df),
                             use_container_width=True, key="alloc_wf_v2")
         except Exception as e:
             st.caption(f"Waterfall error: {e}")
-
-    # Row 4: Risk Position Sizing (alone — Cost vs Value moved up to Row 1)
-    try:
-        st.plotly_chart(risk_position_sizing_chart(df),
-                        use_container_width=True, key="alloc_risk_pos_v1")
-    except Exception as e:
-        st.caption(f"Risk position chart error: {e}")
+    with ch6:
+        try:
+            st.plotly_chart(risk_position_sizing_chart(df),
+                            use_container_width=True, key="alloc_risk_pos_v1")
+        except Exception as e:
+            st.caption(f"Risk position chart error: {e}")
 
     # ── PnL History ──
     st.markdown('<div class="section-title">📈 PnL History (30 Days)</div>',
