@@ -1387,10 +1387,14 @@ def portfolio_heatmap(df):
 
 
 def recovery_road_chart(df):
-    """Horizontal bar: current return % per holding (gain_pct) on a plain
-    linear axis — simpler than the old log-scaled "% needed to recover"
-    version, since return % is naturally bounded at -100% and doesn't need
-    a log transform to stay readable next to small gains."""
+    """Horizontal bar, positioned/sized by the bounded current return %
+    (gain_pct) so the chart stays plain and linear — but the LABEL and
+    hover on a losing position show the % still needed to recover to
+    break-even (the actual "Recovery Road" number, always larger in
+    magnitude than the raw loss — e.g. -90% needs +900% to recover),
+    since that's the figure this chart exists to answer. Decoupling the
+    bar's visual length (bounded, readable) from its printed value
+    (unbounded, accurate) avoids the old log-scale axis entirely."""
     _priv = is_privacy_on()
     df_plot = df[
         (df["type"] != "cash") &
@@ -1407,11 +1411,26 @@ def recovery_road_chart(df):
     df_plot = df_plot.sort_values("gain_pct", ascending=True)
 
     bar_colors = [mask_color("#00d4aa" if p >= 0 else "#ff6b35") for p in df_plot["gain_pct"]]
-    hover_texts = [
-        f"<b>{row['name']}</b><br>Return: {'+' if row['gain_pct'] >= 0 else ''}{row['gain_pct']:.1f}%<br>"
-        f"AVG Price: ${row['acb_usd']:,.4f}<br>Current: ${row['price_usd']:,.4f}"
-        for _, row in df_plot.iterrows()
-    ]
+
+    # Same recovery-% formula as the original log-scale version:
+    # gain_pct = (price/acb - 1)*100  →  recovery = -gain_pct / (1 + gain_pct/100)
+    labels, hover_texts = [], []
+    for _, row in df_plot.iterrows():
+        g = row["gain_pct"]
+        if g >= 0:
+            labels.append(f"+{g:.1f}%")
+            hover_texts.append(
+                f"<b>{row['name']}</b><br>Profit: +{g:.1f}%<br>"
+                f"AVG Price: ${row['acb_usd']:,.4f}<br>Current: ${row['price_usd']:,.4f}"
+            )
+        else:
+            recovery = -g / (1 + g / 100)
+            labels.append(f"+{recovery:.0f}%")
+            hover_texts.append(
+                f"<b>{row['name']}</b><br>Currently: {g:.1f}%<br>"
+                f"Need: +{recovery:.1f}% to break-even<br>"
+                f"AVG Price: ${row['acb_usd']:,.4f}<br>Current: ${row['price_usd']:,.4f}"
+            )
 
     fig = go.Figure()
     fig.add_trace(go.Bar(
@@ -1426,12 +1445,11 @@ def recovery_road_chart(df):
     # Value labels at each bar's tip — skipped entirely (not blanked) under
     # privacy mode.
     if not _priv:
-        for _, row in df_plot.iterrows():
+        for (_, row), label in zip(df_plot.iterrows(), labels):
             pct = row["gain_pct"]
-            sign = "+" if pct >= 0 else ""
             fig.add_annotation(
                 x=pct, y=row["name"], xref="x", yref="y",
-                text=f"{sign}{pct:.1f}%", showarrow=False,
+                text=label, showarrow=False,
                 font=dict(size=10, family="IBM Plex Mono",
                           color="#00a37a" if pct >= 0 else "#c2410c"),
                 xanchor="left" if pct >= 0 else "right",
@@ -1451,17 +1469,17 @@ def recovery_road_chart(df):
 
     fig.update_layout(
         title=dict(
-            text="Current Return  "
-                 "<span style='font-size:11px;color:#888;'>% gain/loss per holding</span>",
+            text="Recovery Road  "
+                 "<span style='font-size:11px;color:#888;'>bar = current return · label = % needed to recover</span>",
             font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
         ),
         paper_bgcolor="#ffffff",
         plot_bgcolor="#fafafa",
         font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=60, b=40, l=80, r=40),
+        margin=dict(t=60, b=40, l=120, r=40),
         height=max(380, len(df_plot) * 38 + 80),
         xaxis=dict(
-            title="Return (%)",
+            title="Current return (%)",
             gridcolor="#eeeeee",
             color="#888888",
             ticksuffix="%",
