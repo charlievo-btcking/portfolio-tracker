@@ -2291,7 +2291,8 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
     # size to their content.
     TH = ("padding:16px 14px; border:1px solid #e0e0e0; font-size:13px; "
           "font-family:'IBM Plex Mono',monospace; background:#f5f5f5; "
-          "color:#1a1a1a; font-weight:700; white-space:nowrap;")
+          "color:#1a1a1a; font-weight:700; white-space:nowrap; "
+          "vertical-align:middle; line-height:1.4; box-sizing:border-box;")
 
     html = (
         "<style>"
@@ -2319,7 +2320,8 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
     for idx, t in enumerate(journal_rows):
         row_bg = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
         TD = (f"padding:16px 14px; border:1px solid #e0e0e0; font-size:15px; "
-              f"font-family:'IBM Plex Mono',monospace; background:{row_bg}; color:#1a1a1a;")
+              f"font-family:'IBM Plex Mono',monospace; background:{row_bg}; color:#1a1a1a; "
+              f"vertical-align:middle; line-height:1.4; box-sizing:border-box;")
 
         if t["action"] == "BUY":
             action_html = '<span style="background:#d4f5ee;color:#007a5e;padding:3px 10px;border-radius:4px;font-weight:600;">BUY</span>'
@@ -2357,7 +2359,7 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
         _del_html = (
             f'<td style="{TD} text-align:center;">'
             f'<a href="?del_trade={t["id"]}" target="_top" '
-            f'style="text-decoration:none;font-size:16px;" '
+            f'style="text-decoration:none;font-size:15px;line-height:1.4;" '
             f'title="Delete this trade" '
             f'onclick="return confirm(\'Delete this trade?\');">🗑</a>'
             f'</td>'
