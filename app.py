@@ -4404,47 +4404,6 @@ def main():
             "fearful":   "😨 fearful",
             "greedy":    "🤑 greedy",
         }
-        STRATEGY_COLOR = {
-            "dca":         "#4a9eff",
-            "rebalance":   "#f7931a",
-            "momentum":    "#ab47bc",
-            "fundamental": "#00d4aa",
-            "other":       "#888888",
-        }
-        COLGROUP = (
-            '<colgroup>'
-            '<col style="width:120px">'   # Date
-            '<col style="width:100px">'   # Ticker
-            '<col style="width:90px">'    # Action
-            '<col style="width:100px">'   # Qty
-            '<col style="width:130px">'   # Price (USD)
-            '<col style="width:130px">'   # Total (USD)
-            '<col style="width:150px">'   # P&L (USD)
-            '<col style="width:120px">'   # Strategy
-            '<col style="width:110px">'   # Funding
-            '</colgroup>'
-        )
-        TH = ("padding:8px 10px; border:1px solid #e0e0e0; font-size:11px; "
-              "font-family:'IBM Plex Mono',monospace; background:#f5f5f5; "
-              "color:#1a1a1a; font-weight:600; white-space:nowrap;")
-
-        header_html = (
-            '<div style="overflow-x:auto; margin:0; padding:0;">'
-            '<table style="width:100%; border-collapse:collapse; font-family:\'IBM Plex Mono\',monospace; font-size:12px; table-layout:fixed;">'
-            + COLGROUP +
-            '<thead><tr>'
-            f'<th style="{TH} text-align:left;">Date</th>'
-            f'<th style="{TH} text-align:left;">Ticker</th>'
-            f'<th style="{TH} text-align:left;">Action</th>'
-            f'<th style="{TH} text-align:right;">Qty</th>'
-            f'<th style="{TH} text-align:right;">Price (USD)</th>'
-            f'<th style="{TH} text-align:right;">Total (USD)</th>'
-            f'<th style="{TH} text-align:right;">P&amp;L (USD)</th>'
-            f'<th style="{TH} text-align:left;">Strategy</th>'
-            f'<th style="{TH} text-align:left;">Funding</th>'
-            '</tr></thead></table></div>'
-        )
-
         def _trade_pnl(t, prices):
             """Return (pnl_usd, pnl_pct) for a trade row, or (None, None) when
             it can't be honestly computed (no fabricated numbers).
@@ -4472,65 +4431,10 @@ def main():
             pnl_pct = (current_price / price_usd - 1) * 100
             return pnl_usd, pnl_pct
 
-        def _row_html(t, idx, prices):
-            row_bg = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
-            TD = (f"padding:8px 10px; border:1px solid #e0e0e0; font-size:12px; "
-                  f"font-family:'IBM Plex Mono',monospace; background:{row_bg}; color:#1a1a1a;")
-
-            if t["action"] == "BUY":
-                action_html = '<span style="background:#d4f5ee;color:#007a5e;padding:2px 8px;border-radius:4px;font-weight:600;">BUY</span>'
-            else:
-                action_html = '<span style="background:#ffe0d4;color:#cc3300;padding:2px 8px;border-radius:4px;font-weight:600;">SELL</span>'
-
-            strat = t.get("strategy", "other")
-            strat_color = STRATEGY_COLOR.get(strat, "#888888")
-            strat_html = f'<span style="color:{strat_color};">{strat}</span>'
-
-            funding = t.get("funding", "cash") or "cash"
-            funding_html = (
-                '<span style="color:#00d4aa;">💰 cash</span>' if funding == "cash"
-                else '<span style="color:#ab47bc;">🌐 external</span>'
-            )
-
-            pnl_usd, pnl_pct = _trade_pnl(t, prices)
-            if pnl_usd is None:
-                pnl_html = f'<td style="{TD} text-align:right; color:#999;">—</td>'
-            else:
-                # Same green/red as the Holdings table's P&L column
-                pnl_color = mask_color("#00d4aa" if pnl_usd >= 0 else "#ff6b35")
-                pnl_sign  = "+" if pnl_usd >= 0 else "-"
-                pnl_text  = f"{pnl_sign}${abs(pnl_usd):,.2f}"
-                if pnl_pct is not None:
-                    pct_sign = "+" if pnl_pct >= 0 else "-"
-                    pnl_text += f" ({pct_sign}{abs(pnl_pct):.1f}%)"
-                pnl_html = f'<td style="{TD} text-align:right; color:{pnl_color}; font-weight:600;">{mask(pnl_text)}</td>'
-
-            _qty_str   = f'{t["qty"]:.4f}'
-            _total_str = f'${t["total_usd"]:,.2f}'
-            _qty_text   = mask(_qty_str)
-            _total_text = mask(_total_str)
-
-            return (
-                '<div style="overflow-x:auto; margin:0; margin-top:-1px; margin-bottom:0; padding:0;">'
-                '<table style="width:100%; border-collapse:collapse; font-family:\'IBM Plex Mono\',monospace; font-size:12px; table-layout:fixed; margin:0; padding:0;">'
-                + COLGROUP +
-                f'<tbody><tr>'
-                f'<td style="{TD} text-align:left;">{t["date"]}</td>'
-                f'<td style="{TD} text-align:left; font-weight:700;">{t["ticker"]}</td>'
-                f'<td style="{TD} text-align:left;">{action_html}</td>'
-                f'<td style="{TD} text-align:right;">{_qty_text}</td>'
-                f'<td style="{TD} text-align:right;">${t["price_usd"]:,.4f}</td>'
-                f'<td style="{TD} text-align:right;">{_total_text}</td>'
-                + pnl_html +
-                f'<td style="{TD} text-align:left;">{strat_html}</td>'
-                f'<td style="{TD} text-align:left;">{funding_html}</td>'
-                f'</tr></tbody></table></div>'
-            )
-
-        # ── Single-table version (scroll fix only, everything else unchanged) ──
-        # RENDER-ONLY, purely additive: reads journal_rows/prices only, calls
-        # no storage write of any kind. Does not touch, replace, or move the
-        # existing per-row block / delete button below.
+        # ── Single unified table (was two tables — old per-row light table
+        # removed now that this one is confirmed to scroll correctly) ──
+        # RENDER-ONLY: reads journal_rows/prices only, calls no storage
+        # write of any kind.
         _tj_table_html = generate_trade_journal_table_light(journal_rows, prices, _trade_pnl)
         _tj_table_height = 52 + (len(journal_rows) * 57)
         components.html(_tj_table_html, height=_tj_table_height, scrolling=False)
@@ -4540,16 +4444,16 @@ def main():
             unsafe_allow_html=True,
         )
 
-        c_head, c_spacer = st.columns([18, 1])
-        with c_head:
-            st.markdown(header_html, unsafe_allow_html=True)
-        with c_spacer:
-            st.markdown("")
-
+        # ── Delete button — same widget, same key, same click handler as
+        # before, untouched. Only the label next to it changed: it used to
+        # sit beside a full duplicate mini-table (_row_html); now that the
+        # single table above already shows that row, it sits beside a short
+        # "which trade is this" caption instead. Nothing else here changed.
         for idx, t in enumerate(journal_rows):
             c_row, c_del = st.columns([18, 1])
             with c_row:
-                st.markdown(_row_html(t, idx, prices), unsafe_allow_html=True)
+                _del_row_amt = mask(f"${t['total_usd']:,.2f}")
+                st.caption(f"{t['date']} · {t['ticker']} · {t['action']} · {_del_row_amt}")
             with c_del:
                 if st.button("🗑", key=f"del_{t['id'][:8]}", help="Delete this trade"):
                     fresh = load_portfolio()
