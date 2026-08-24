@@ -938,93 +938,68 @@ def build_holdings_df(holdings, prices, usdcad):
     return df, total_usd
 
 # ─── Charts ───────────────────────────────────────────────────────────────────
-def pie_chart(df):
-    """Nested donut: OUTER ring = allocation by current market Value,
-    INNER ring = allocation by initial Cost (qty * acb_usd — what was
-    actually paid). Both shown at once, same fixed asset order + same
-    color per asset in both rings, so a slice growing/shrinking between
-    the two rings reads as that asset's gain/loss. Slice *angles* between
-    rings won't line up radially (the two rings have different total
-    proportions) — color is what ties a given asset across both rings;
-    hover and the legend both name it directly."""
+def pie_chart(df, basis="value"):
+    """basis: "value" (current market value_usd, default) or "cost"
+    (initial cost basis, cost_usd = qty * acb_usd — what was actually paid).
+    Same asset -> color mapping regardless of basis (colors keyed by sorted
+    position in the value-based order), so calling this twice — once per
+    basis, side by side — keeps each asset's color consistent between the
+    two charts for easy comparison."""
     _priv = is_privacy_on()
-    df_sorted = df.sort_values("value_usd", ascending=False).reset_index(drop=True)
-    total_value = df_sorted["value_usd"].sum()
-    total_cost  = df_sorted["cost_usd"].sum()
+    _col = "value_usd" if basis == "value" else "cost_usd"
+    _basis_label = "Value" if basis == "value" else "Cost"
 
+    # Always establish color assignment from the VALUE order (even when
+    # basis="cost") so the same asset gets the same color in both charts.
+    _order_df = df.sort_values("value_usd", ascending=False).reset_index(drop=True)
     colors = [
         "#f7931a", "#00d4aa", "#4a9eff", "#ffd700", "#ab47bc",
         "#ff6b35", "#26c6da", "#66bb6a", "#ef5350", "#78909c", "#ff8a65",
     ]
-    slice_colors = [colors[i % len(colors)] for i in range(len(df_sorted))]
+    color_map = {name: colors[i % len(colors)] for i, name in enumerate(_order_df["name"])}
 
-    def _pct_labels(col, total):
-        out = []
-        for _, row in df_sorted.iterrows():
-            pct = row[col] / total * 100 if total > 0 else 0
-            out.append("" if (_priv or pct < 3.0) else f"{pct:.0f}%")
-        return out
+    df_sorted = df.sort_values(_col, ascending=False).reset_index(drop=True)
+    total = df_sorted[_col].sum()
+    slice_colors = [color_map[n] for n in df_sorted["name"]]
+
+    text_labels = []
+    for _, row in df_sorted.iterrows():
+        pct = row[_col] / total * 100 if total > 0 else 0
+        if _priv or pct < 1.0:
+            text_labels.append("")
+        else:
+            text_labels.append(f"{row['name']}<br>{pct:.1f}%")
 
     fig = go.Figure()
 
-    # Outer ring — current Value. sort=False keeps MY order (not Plotly's
-    # own by-value resort) so the inner ring can reuse the identical
-    # sequence — that's what keeps a given asset the same color/position
-    # in the legend across both rings.
-    _hover_outer = (
+    _pie_hover = (
         {"hoverinfo": "skip"} if _priv
-        else {"hovertemplate": "<b>%{label}</b><br>Value: $%{value:,.0f}<br>%{percent}<extra></extra>"}
+        else {"hovertemplate": f"<b>%{{label}}</b><br>{_basis_label}: $%{{value:,.0f}}<br>%{{percent}}<extra></extra>"}
     )
-    fig.add_trace(go.Pie(
-        labels=df_sorted["name"],
-        values=df_sorted["value_usd"],
-        text=_pct_labels("value_usd", total_value),
-        textinfo="none" if _priv else "text",
-        textposition="inside",
-        insidetextorientation="radial",
-        hole=0.68,
-        domain=dict(x=[0, 1], y=[0, 1]),
-        marker=dict(colors=slice_colors, line=dict(color="#ffffff", width=2)),
-        rotation=90,
-        sort=False,
-        textfont=dict(family="IBM Plex Mono", size=10, color="#ffffff"),
-        legendgroup="assets",
-        **_hover_outer,
-    ))
 
-    # Inner ring — initial Cost. Domain shrunk to exactly the outer ring's
-    # hole radius (0.68) so the two rings sit flush with no gap/overlap;
-    # its own hole (0.55, relative to ITS OWN radius) leaves room in the
-    # very center for the two total annotations below.
-    _hover_inner = (
-        {"hoverinfo": "skip"} if _priv
-        else {"hovertemplate": "<b>%{label}</b><br>Cost: $%{value:,.0f}<br>%{percent}<extra></extra>"}
-    )
-    _s = 0.68
-    _d0, _d1 = (1 - _s) / 2, (1 + _s) / 2
     fig.add_trace(go.Pie(
         labels=df_sorted["name"],
-        values=df_sorted["cost_usd"],
-        textinfo="none",
-        hole=0.55,
-        domain=dict(x=[_d0, _d1], y=[_d0, _d1]),
-        marker=dict(colors=slice_colors, line=dict(color="#ffffff", width=1.5)),
+        values=df_sorted[_col],
+        text=text_labels,
+        textinfo="none" if _priv else "text",
+        textposition="outside",
+        hole=0.65,
+        marker=dict(colors=slice_colors, line=dict(color="#ffffff", width=3)),
+        pull=[0.03 if i == 0 else 0 for i in range(len(df_sorted))],
         rotation=90,
         sort=False,
-        showlegend=False,
-        legendgroup="assets",
-        **_hover_inner,
+        textfont=dict(family="IBM Plex Mono", size=11, color="#333333"),
+        **_pie_hover,
     ))
 
     fig.update_traces(automargin=True)
 
-    _center_value = "••••" if _priv else f"${total_value:,.0f}"
-    _center_cost  = "••••" if _priv else f"${total_cost:,.0f}"
+    _center_value = "••••" if _priv else f"${total:,.0f}"
 
     fig.update_layout(
         title=dict(
-            text=("Portfolio Allocation  "
-                  "<span style='font-size:11px;color:#888;'>outer = Value · inner = Cost</span>"),
+            text=(f"Portfolio Allocation  "
+                  f"<span style='font-size:11px;color:#888;'>by {_basis_label}</span>"),
             font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
             x=0,
             xanchor="left",
@@ -1033,37 +1008,20 @@ def pie_chart(df):
         paper_bgcolor="#ffffff",
         plot_bgcolor="#ffffff",
         font=dict(family="IBM Plex Mono", color="#333333"),
-        margin=dict(t=60, b=40, l=40, r=40),
-        height=520,
-        showlegend=True,
-        legend=dict(
-            font=dict(size=10, color="#555555", family="IBM Plex Mono"),
-            orientation="h",
-            y=-0.08, x=0.5, xanchor="center",
-        ),
+        margin=dict(t=60, b=80, l=120, r=120),
+        height=480,
+        showlegend=False,
         annotations=[
             dict(
                 text=f"<b>{_center_value}</b>",
-                x=0.5, y=0.57,
-                font=dict(size=15, color="#1a1a1a", family="IBM Plex Mono"),
+                x=0.5, y=0.55,
+                font=dict(size=18, color="#1a1a1a", family="IBM Plex Mono"),
                 showarrow=False,
             ),
             dict(
-                text="VALUE",
-                x=0.5, y=0.505,
-                font=dict(size=8, color="#999999", family="IBM Plex Mono"),
-                showarrow=False,
-            ),
-            dict(
-                text=f"<b>{_center_cost}</b>",
-                x=0.5, y=0.44,
-                font=dict(size=12, color="#666666", family="IBM Plex Mono"),
-                showarrow=False,
-            ),
-            dict(
-                text="COST",
-                x=0.5, y=0.385,
-                font=dict(size=8, color="#999999", family="IBM Plex Mono"),
+                text="PORTFOLIO",
+                x=0.5, y=0.42,
+                font=dict(size=10, color="#999999", family="IBM Plex Mono"),
                 showarrow=False,
             ),
         ],
@@ -4620,54 +4578,64 @@ def main():
         except Exception:
             _vol_data = {}
 
-    # Row 1: Pie + Risk/Reward
+    # Row 1: Pie by Value + Pie by Cost, side by side (two separate donuts
+    # instead of one nested one — same color per asset in both so they're
+    # still easy to compare).
     # Charts always render — when privacy mode is on, each chart function
     # strips its own asset names / dollar figures / percentages internally
     # (see is_privacy_on() branches inside pie_chart, risk_reward_chart, etc.)
     ch1, ch2 = st.columns(2)
     with ch1:
         try:
-            st.plotly_chart(pie_chart(df), use_container_width=True,
-                            key="alloc_pie_v2")
+            st.plotly_chart(pie_chart(df, basis="value"), use_container_width=True,
+                            key="alloc_pie_value_v3")
         except Exception as e:
             st.caption(f"Chart unavailable: {e}")
     with ch2:
+        try:
+            st.plotly_chart(pie_chart(df, basis="cost"), use_container_width=True,
+                            key="alloc_pie_cost_v3")
+        except Exception as e:
+            st.caption(f"Chart unavailable: {e}")
+
+    # Row 2: Risk/Reward + Heatmap
+    ch3, ch4 = st.columns(2)
+    with ch3:
         try:
             st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
                             use_container_width=True,
                             key="alloc_rr_v2")
         except Exception as e:
             st.caption(f"Risk/Reward error: {e}")
-
-    # Row 2: Heatmap (left) + Recovery Road (right)
-    ch3, ch4 = st.columns(2)
-    with ch3:
+    with ch4:
         try:
             st.plotly_chart(portfolio_heatmap(df),
                             use_container_width=True, key="alloc_heatmap_v1")
         except Exception as e:
             st.caption(f"Heatmap error: {e}")
-    with ch4:
+
+    # Row 3: Recovery Road + Waterfall
+    ch5, ch6 = st.columns(2)
+    with ch5:
         try:
             st.plotly_chart(recovery_road_chart(df),
                             use_container_width=True, key="alloc_recovery_v1")
         except Exception as e:
             st.caption(f"Recovery road error: {e}")
-
-    # Row 3: Waterfall (left) + Risk Position Sizing (right)
-    ch5, ch6 = st.columns(2)
-    with ch5:
+    with ch6:
         try:
             st.plotly_chart(waterfall_pnl_chart(df),
                             use_container_width=True, key="alloc_wf_v2")
         except Exception as e:
             st.caption(f"Waterfall error: {e}")
-    with ch6:
-        try:
-            st.plotly_chart(risk_position_sizing_chart(df),
-                            use_container_width=True, key="alloc_risk_pos_v1")
-        except Exception as e:
-            st.caption(f"Risk position chart error: {e}")
+
+    # Row 4: Risk Position Sizing (alone — odd chart count now that the pie
+    # row grew from 1 to 2 charts)
+    try:
+        st.plotly_chart(risk_position_sizing_chart(df),
+                        use_container_width=True, key="alloc_risk_pos_v1")
+    except Exception as e:
+        st.caption(f"Risk position chart error: {e}")
 
     # ── PnL History ──
     st.markdown('<div class="section-title">📈 PnL History (30 Days)</div>',
