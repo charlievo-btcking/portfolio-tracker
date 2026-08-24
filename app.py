@@ -938,10 +938,14 @@ def build_holdings_df(holdings, prices, usdcad):
     return df, total_usd
 
 # ─── Charts ───────────────────────────────────────────────────────────────────
-def pie_chart(df):
+def pie_chart(df, basis="value"):
+    """basis: "value" (current market value_usd, default) or "cost"
+    (initial cost basis, cost_usd = qty * acb_usd — what was actually paid)."""
     _priv = is_privacy_on()
-    df_sorted = df.sort_values("value_usd", ascending=False).reset_index(drop=True)
-    total = df_sorted["value_usd"].sum()
+    _col = "value_usd" if basis == "value" else "cost_usd"
+    _basis_label = "Value" if basis == "value" else "Cost"
+    df_sorted = df.sort_values(_col, ascending=False).reset_index(drop=True)
+    total = df_sorted[_col].sum()
 
     colors = [
         "#f7931a", "#00d4aa", "#4a9eff", "#ffd700", "#ab47bc",
@@ -950,7 +954,7 @@ def pie_chart(df):
 
     text_labels = []
     for _, row in df_sorted.iterrows():
-        pct = row["value_usd"] / total * 100
+        pct = row[_col] / total * 100 if total > 0 else 0
         if _priv or pct < 1.0:
             text_labels.append("")
         else:
@@ -960,12 +964,12 @@ def pie_chart(df):
 
     _pie_hover = (
         {"hoverinfo": "skip"} if _priv
-        else {"hovertemplate": "<b>%{label}</b><br>Value: $%{value:,.0f}<br>%{percent}<extra></extra>"}
+        else {"hovertemplate": f"<b>%{{label}}</b><br>{_basis_label}: $%{{value:,.0f}}<br>%{{percent}}<extra></extra>"}
     )
 
     fig.add_trace(go.Pie(
         labels=df_sorted["name"],
-        values=df_sorted["value_usd"],
+        values=df_sorted[_col],
         text=text_labels,
         textinfo="none" if _priv else "text",
         textposition="outside",
@@ -986,7 +990,8 @@ def pie_chart(df):
 
     fig.update_layout(
         title=dict(
-            text="Portfolio Allocation",
+            text=(f"Portfolio Allocation  "
+                  f"<span style='font-size:11px;color:#888;'>by {_basis_label}</span>"),
             font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
             x=0,
             xanchor="left",
@@ -4571,8 +4576,15 @@ def main():
     # (see is_privacy_on() branches inside pie_chart, risk_reward_chart, etc.)
     ch1, ch2 = st.columns(2)
     with ch1:
+        # Toggle instead of two separate pies — Streamlit's own widget state
+        # (key="pie_basis_radio") persists the choice across reruns.
+        _pie_basis_label = st.radio(
+            "Pie chart basis", ["Value", "Cost"],
+            horizontal=True, key="pie_basis_radio", label_visibility="collapsed",
+        )
+        _pie_basis = "value" if _pie_basis_label == "Value" else "cost"
         try:
-            st.plotly_chart(pie_chart(df), use_container_width=True,
+            st.plotly_chart(pie_chart(df, basis=_pie_basis), use_container_width=True,
                             key="alloc_pie_v2")
         except Exception as e:
             st.caption(f"Chart unavailable: {e}")
