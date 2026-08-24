@@ -970,6 +970,7 @@ def waterfall_pnl_chart(df):
         text=labels,
         textposition="outside",
         textfont=dict(size=10, family="IBM Plex Mono", color=label_colors),
+        cliponaxis=False,  # don't hard-clip outside labels at the plot edge
         **_bar_hover,
     ))
 
@@ -978,6 +979,16 @@ def waterfall_pnl_chart(df):
         annotation_font=dict(size=9, color="#666666", family="IBM Plex Mono"),
     )
     fig.add_vline(x=0, line_color="#999999", line_width=1.5, **_zero_line_kwargs)
+
+    # Extra x-range padding on both ends so the outside labels — which can
+    # be fairly wide ("$-58,230 (-72.5%)") — have room to render instead of
+    # getting cropped at the plot edge (NVDA's small bar near $0 was
+    # clipping on the right, ENA's long bar was clipping on the left).
+    min_pnl = df_plot["gain_usd"].min()
+    max_pnl = df_plot["gain_usd"].max()
+    _pnl_span = max(max_pnl - min_pnl, 1)
+    _pnl_pad = _pnl_span * 0.22
+    x_range = [min_pnl - _pnl_pad, max_pnl + _pnl_pad]
 
     total_pnl  = df_plot["gain_usd"].sum()
     sign       = "+" if total_pnl >= 0 else ""
@@ -1011,6 +1022,7 @@ def waterfall_pnl_chart(df):
             tickprefix="$",
             tickformat=",.0f",
             zeroline=False,
+            range=x_range,
             showticklabels=not _priv,
         ),
         yaxis=dict(
@@ -4412,28 +4424,42 @@ def main():
         # Computed from `filtered` (Asset/Action filters only) so the "Show
         # last" pagination control never changes them — it only limits what's
         # rendered in the table above.
-        def _summary_line(label, pnls):
-            n = len(pnls)
+        def _summary_line(label, pairs):
+            """pairs: list of (pnl_usd, cost_basis_usd) — cost_basis lets us
+            show an aggregate % alongside the $ total, same bold-$/light-%
+            convention as the P&L column above."""
+            n = len(pairs)
             if n == 0:
                 return f'{label}: <span style="color:#666;">—</span>'
-            total = sum(pnls)
+            total = sum(p for p, _ in pairs)
+            total_cost = sum(c for _, c in pairs)
             color = mask_color("#00d4aa" if total >= 0 else "#ff6b35")  # same as the P&L column
             sign  = "+" if total >= 0 else "-"
             plural = "trade" if n == 1 else "trades"
             amount_str = f"{sign}${abs(total):,.2f}"
+            pct_html = ""
+            if total_cost > 0:
+                pct_str = f" ({sign}{abs(total / total_cost * 100):.1f}%)"
+                pct_html = f'<span style="color:{color}; font-weight:300;">{mask(pct_str)}</span>'
             count_str  = f"(from {n} {plural})"
             return (
-                f'{label}: <span style="color:{color}; font-weight:700;">{mask(amount_str)}</span> '
+                f'{label}: <span style="color:{color}; font-weight:700;">{mask(amount_str)}</span>'
+                f'{pct_html} '
                 f'<span style="color:#888; font-size:11px;">{mask(count_str)}</span>'
             )
 
-        _realized_pnls = [
-            t["realized_pnl"] for t in filtered
+        # (pnl, cost_basis) pairs — cost_basis is what makes the aggregate %
+        # possible. SELL: cost_basis = total proceeds minus the realized P&L
+        # already netted into it. BUY: cost_basis is just the trade's own
+        # total_usd (what was actually paid for that lot).
+        _realized_pairs = [
+            (t["realized_pnl"], t["total_usd"] - t["realized_pnl"])
+            for t in filtered
             if t["action"] == "SELL" and t.get("realized_pnl") is not None
         ]
 
         _held_tickers = {h["ticker"].upper() for h in portfolio.get("holdings", [])}
-        _unrealized_pnls = []
+        _unrealized_pairs = []
         for t in filtered:
             if t["action"] != "BUY":
                 continue
@@ -4442,14 +4468,14 @@ def main():
             _pnl_usd, _ = _trade_pnl(t, prices)
             if _pnl_usd is None:
                 continue  # current_price unavailable, or price_usd 0/missing
-            _unrealized_pnls.append(_pnl_usd)
+            _unrealized_pairs.append((_pnl_usd, t["total_usd"]))
 
         st.markdown(
             '<div style="text-align:right; padding:10px 12px; margin-top:-1px; '
             'font-family:\'IBM Plex Mono\',monospace; font-size:12px; color:#888; '
             'line-height:2;">'
-            + _summary_line("Total realized P&amp;L (SELL)", _realized_pnls) + '<br>'
-            + _summary_line("Total unrealized P&amp;L (BUY)", _unrealized_pnls) +
+            + _summary_line("Total realized P&amp;L (SELL)", _realized_pairs) + '<br>'
+            + _summary_line("Total unrealized P&amp;L (BUY)", _unrealized_pairs) +
             '</div>',
             unsafe_allow_html=True,
         )
