@@ -1316,108 +1316,84 @@ def risk_position_sizing_chart(df):
 
 
 def cost_vs_value_chart(df):
-    """Dumbbell chart: for each holding, a line from its initial Cost to
-    its current Value on the same USD axis — sloping right/up (green) =
-    gain, left/down (orange) = loss. One row per asset, so cost and value
-    are compared directly in a single chart rather than two separate pies.
-    Cash excluded (its cost always equals its value, nothing to compare)."""
+    """Grouped bar chart: for each holding, a Cost bar (grey, neutral) and
+    a Value bar (green/orange by gain-or-loss) side by side on the same
+    USD axis — Value bar taller than Cost = gain, shorter = loss. Cash
+    excluded (its cost always equals its value, nothing to compare)."""
     _priv = is_privacy_on()
     df_plot = df[(df["type"] != "cash") & (df["qty"] > 0)].copy()
     if df_plot.empty:
         return None
-    # Ascending so the largest position ends up at the TOP — Plotly draws
-    # the first y-category at the bottom of a category axis.
-    df_plot = df_plot.sort_values("value_usd", ascending=True).reset_index(drop=True)
+    df_plot = df_plot.sort_values("value_usd", ascending=False).reset_index(drop=True)
 
     names  = df_plot["name"].tolist()
     costs  = df_plot["cost_usd"].tolist()
     values = df_plot["value_usd"].tolist()
     gains  = df_plot["gain_usd"].tolist()
 
+    value_colors = [mask_color("#00d4aa" if g >= 0 else "#ff6b35") for g in gains]
+    _cost_text  = ["" for _ in names] if _priv else [f"${c:,.0f}" for c in costs]
+    _value_text = ["" for _ in names] if _priv else [f"${v:,.0f}" for v in values]
+
     fig = go.Figure()
 
-    # Connecting lines — one NaN-separated trace instead of N separate
-    # traces, one segment per asset.
-    line_x, line_y = [], []
-    for c, v, name in zip(costs, values, names):
-        line_x += [c, v, None]
-        line_y += [name, name, None]
-    fig.add_trace(go.Scatter(
-        x=line_x, y=line_y,
-        mode="lines",
-        line=dict(color="#cccccc", width=2),
-        hoverinfo="skip",
-        showlegend=False,
-    ))
-
-    # Cost markers — hollow, neutral (cost isn't a gain/loss signal itself)
     _cost_hover = (
         {"hoverinfo": "skip"} if _priv
-        else {"hovertemplate": "<b>%{y}</b><br>Cost: $%{x:,.0f}<extra></extra>"}
+        else {"hovertemplate": "<b>%{x}</b><br>Cost: $%{y:,.0f}<extra></extra>"}
     )
-    fig.add_trace(go.Scatter(
-        x=costs, y=names,
-        mode="markers",
+    fig.add_trace(go.Bar(
+        x=names, y=costs,
         name="Cost",
-        marker=dict(size=11, color="#ffffff", line=dict(width=2, color="#999999")),
+        marker=dict(color="#cccccc"),
+        text=_cost_text,
+        textposition="outside",
+        textfont=dict(size=9, family="IBM Plex Mono", color="#888888"),
         **_cost_hover,
     ))
 
-    # Value markers — filled, colored green/orange by gain/loss
-    marker_colors = [mask_color("#00d4aa" if g >= 0 else "#ff6b35") for g in gains]
     _value_hover = (
         {"hoverinfo": "skip"} if _priv
-        else {"hovertemplate": "<b>%{y}</b><br>Value: $%{x:,.0f}<extra></extra>"}
+        else {"hovertemplate": "<b>%{x}</b><br>Value: $%{y:,.0f}<extra></extra>"}
     )
-    fig.add_trace(go.Scatter(
-        x=values, y=names,
-        mode="markers",
+    fig.add_trace(go.Bar(
+        x=names, y=values,
         name="Value",
-        marker=dict(size=13, color=marker_colors, line=dict(width=1, color="#ffffff")),
+        marker=dict(color=value_colors),
+        text=_value_text,
+        textposition="outside",
+        textfont=dict(size=9, family="IBM Plex Mono", color="#555555"),
         **_value_hover,
     ))
-
-    # $ delta label at the value end of each line — skipped entirely (not
-    # blanked) under privacy mode, matching how every other chart in this
-    # app avoids Plotly's add_annotation "new text" placeholder bug.
-    if not _priv:
-        for name, v, g in zip(names, values, gains):
-            sign = "+" if g >= 0 else "-"
-            color = "#00d4aa" if g >= 0 else "#ff6b35"
-            fig.add_annotation(
-                x=v, y=name, xref="x", yref="y",
-                text=f"{sign}${abs(g):,.0f}",
-                showarrow=False,
-                font=dict(size=10, family="IBM Plex Mono", color=color),
-                xanchor="left" if g >= 0 else "right",
-                xshift=10 if g >= 0 else -10,
-            )
 
     fig.update_layout(
         title=dict(
             text=("Cost vs Value  "
-                  "<span style='font-size:11px;color:#888;'>○ cost → ● value, per asset</span>"),
+                  "<span style='font-size:11px;color:#888;'>grey = cost, colored = value</span>"),
             font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
         ),
         paper_bgcolor="#ffffff",
         plot_bgcolor="#fafafa",
         font=dict(family="IBM Plex Mono", color="#555555", size=11),
-        margin=dict(t=60, b=40, l=90, r=90),
-        height=max(380, len(df_plot) * 42 + 100),
+        margin=dict(t=60, b=70, l=70, r=30),
+        height=440,
+        barmode="group",
+        bargap=0.25,
+        bargroupgap=0.08,
         xaxis=dict(
-            title="USD",
+            tickangle=-35,
             gridcolor="#eeeeee", color="#888888",
-            tickprefix="$", tickformat=",.0f",
             showticklabels=not _priv,
         ),
         yaxis=dict(
+            title="USD",
+            tickprefix="$", tickformat=",.0f",
             gridcolor="#eeeeee", color="#888888",
             showticklabels=not _priv,
         ),
         showlegend=True,
         legend=dict(
             font=dict(size=10, color="#555555", family="IBM Plex Mono"),
-            orientation="h", y=-0.12, x=0,
+            orientation="h", y=-0.3, x=0,
         ),
     )
     return fig
