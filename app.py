@@ -946,15 +946,23 @@ def waterfall_pnl_chart(df):
                .sort_values("gain_usd", ascending=False)
                .reset_index(drop=True))
 
-    bar_colors = ["#00d4aa" if v >= 0 else "#ff6b35" for v in df_plot["gain_usd"]]
-    labels     = ([""] * len(df_plot) if _priv
-                  else [f"{'+'if v>=0 else ''}${v:,.0f}" for v in df_plot["gain_usd"]])
+    bar_colors  = ["#00d4aa" if v >= 0 else "#ff6b35" for v in df_plot["gain_usd"]]
+    label_colors = ["#00a37a" if v >= 0 else "#c2410c" for v in df_plot["gain_usd"]]
+    # Two lines ($ then %, same convention as the Holdings table/Trade
+    # Journal P&L cells) instead of one long line — keeps each label's
+    # horizontal width close to the old $-only version so labels don't
+    # collide between adjacent bars when there are many holdings.
+    labels = ([""] * len(df_plot) if _priv else [
+        f"{'+' if v >= 0 else ''}${v:,.0f}<br>({'+' if p >= 0 else ''}{p:.1f}%)"
+        for v, p in zip(df_plot["gain_usd"], df_plot["gain_pct"])
+    ])
 
     fig = go.Figure()
 
     _bar_hover = {"hoverinfo": "skip"} if _priv else {"hovertemplate": "<b>%{x}</b><br>P&L: %{text}<extra></extra>"}
 
-    # ── P&L bars ──
+    # ── P&L bars ── label color matches the bar's own sign color (was flat
+    # grey) so the $ and % figure reads as visually tied to its bar.
     fig.add_trace(go.Bar(
         x=df_plot["name"],
         y=df_plot["gain_usd"],
@@ -962,7 +970,7 @@ def waterfall_pnl_chart(df):
         marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
         text=labels,
         textposition="outside",
-        textfont=dict(size=10, family="IBM Plex Mono", color="#888888"),
+        textfont=dict(size=10, family="IBM Plex Mono", color=label_colors),
         **_bar_hover,
     ))
 
@@ -972,9 +980,11 @@ def waterfall_pnl_chart(df):
 
     min_pnl = df_plot["gain_usd"].min()
     max_pnl = df_plot["gain_usd"].max()
-    pnl_padding = abs(min_pnl) * 0.15
+    # Slightly more padding than before (0.15→0.2, 0.2→0.25) — labels are
+    # now two lines ($ + %) instead of one, so they need a bit more room.
+    pnl_padding = abs(min_pnl) * 0.2
     y1_min = min_pnl - pnl_padding
-    y1_max = max(max_pnl * 0.3, abs(y1_min) * 0.2)
+    y1_max = max(max_pnl * 0.3, abs(y1_min) * 0.25)
 
     total_pnl  = df_plot["gain_usd"].sum()
     sign       = "+" if total_pnl >= 0 else ""
