@@ -4471,7 +4471,7 @@ def main():
         components.html(_tj_table_html, height=_tj_table_height, scrolling=False)
         st.markdown(
             '<style>iframe{display:block;}</style>'
-            '<div style="margin-top:-2rem;"></div>',
+            '<div style="margin-top:-2.5rem;"></div>',
             unsafe_allow_html=True,
         )
 
