@@ -2254,6 +2254,144 @@ def generate_holdings_table(display_df, df):
     return html
 
 
+def trade_pnl(t, prices):
+    """Return (pnl_usd, pnl_pct) for a trade record, or (None, None) when
+    it can't be honestly computed (no fabricated numbers).
+    BUY  -> unrealized P&L of this lot at the current market price.
+    SELL -> realized P&L already stored on the record."""
+    price_usd = t.get("price_usd") or 0
+    qty       = t.get("qty") or 0
+
+    if t["action"] == "SELL":
+        realized = t.get("realized_pnl")
+        if realized is None:
+            return None, None
+        cost_basis = price_usd * qty - realized
+        if cost_basis == 0:
+            return realized, None  # guard against division by zero
+        return realized, realized / cost_basis * 100
+
+    # BUY
+    if not price_usd:
+        return None, None
+    current_price = prices.get(str(t.get("ticker", "")).upper())
+    if current_price is None or current_price <= 0:
+        return None, None
+    pnl_usd = (current_price - price_usd) * qty
+    pnl_pct = (current_price / price_usd - 1) * 100
+    return pnl_usd, pnl_pct
+
+
+def generate_trade_journal_table(journal_rows, prices, ticker_type_map):
+    """Single HTML <table> for the Trade Journal — built the exact same way
+    as generate_holdings_table() (one <table>, one scroll container, later
+    dropped into components.html()) so header + rows scroll together as one
+    synchronised block and the dark styling matches the Holdings table."""
+    TH = ("padding:14px 12px;text-align:right;color:#f7931a;"
+          "font-family:'Inter',sans-serif;font-size:11px;font-weight:600;"
+          "text-transform:uppercase;letter-spacing:1.5px;white-space:nowrap;")
+    TH_LEFT = TH.replace("text-align:right;", "text-align:left;")
+    TD = "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#e0e0e0;"
+    TD_LEFT = "padding:12px;text-align:left;border-bottom:1px solid #1e1e1e;color:#e0e0e0;"
+
+    DOT_COLOR = {"stock": "#4a9eff", "etf": "#ffd700", "crypto": "#f7931a", "cash": "#00d4aa"}
+    STRATEGY_COLOR = {
+        "dca":         "#4a9eff",
+        "rebalance":   "#f7931a",
+        "momentum":    "#ab47bc",
+        "fundamental": "#00d4aa",
+        "other":       "#888888",
+    }
+
+    html = (
+        "<style>"
+        "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=IBM+Plex+Mono:wght@400;600;700&display=swap');"
+        ".trade-journal-row:hover td { background: #1a1a1a !important; }"
+        "@media (max-width: 768px) {"
+        "  .trade-journal-table { overflow-x: auto !important; -webkit-overflow-scrolling: touch !important; }"
+        "  .trade-journal-table table { min-width: 820px !important; }"
+        "  .trade-journal-table td, .trade-journal-table th { padding: 8px 6px !important; font-size: 11px !important; }"
+        "}"
+        "</style>"
+        '<div class="trade-journal-table" style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;">'
+        '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:12px;">'
+        "<thead>"
+        '<tr style="background:linear-gradient(135deg,#1a1a1a,#222);border-bottom:2px solid #f7931a;">'
+        f'<th style="{TH_LEFT}">Date</th>'
+        f'<th style="{TH_LEFT}">Ticker</th>'
+        f'<th style="{TH_LEFT}">Action</th>'
+        f'<th style="{TH}">Qty</th>'
+        f'<th style="{TH}">Price (USD)</th>'
+        f'<th style="{TH}">Total (USD)</th>'
+        f'<th style="{TH}">P&amp;L (USD)</th>'
+        f'<th style="{TH_LEFT}">Strategy</th>'
+        f'<th style="{TH_LEFT}">Funding</th>'
+        "</tr></thead><tbody>"
+    )
+
+    for row_index, t in enumerate(journal_rows):
+        row_bg = "#111111" if row_index % 2 == 0 else "#161616"
+
+        tkr = t.get("ticker", "")
+        dc  = DOT_COLOR.get(ticker_type_map.get(tkr, ""), "#888888")
+        dot = (f'<span style="display:inline-block;width:7px;height:7px;border-radius:50%;'
+               f'background:{dc};margin-right:8px;vertical-align:middle;"></span>')
+
+        if t["action"] == "BUY":
+            action_html = ('<span style="background:rgba(0,212,170,0.18);color:#00d4aa;'
+                            'border:1px solid rgba(0,212,170,0.4);padding:2px 8px;'
+                            'border-radius:4px;font-weight:700;">BUY</span>')
+        else:
+            action_html = ('<span style="background:rgba(255,107,53,0.18);color:#ff6b35;'
+                            'border:1px solid rgba(255,107,53,0.4);padding:2px 8px;'
+                            'border-radius:4px;font-weight:700;">SELL</span>')
+
+        strat = t.get("strategy", "other")
+        strat_color = STRATEGY_COLOR.get(strat, "#888888")
+        strat_html = f'<span style="color:{strat_color};">{strat}</span>'
+
+        funding = t.get("funding", "cash") or "cash"
+        funding_html = (
+            '<span style="color:#00d4aa;">💰 cash</span>' if funding == "cash"
+            else '<span style="color:#ab47bc;">🌐 external</span>'
+        )
+
+        # P&L two-line cell — same treatment as the Holdings table: amount
+        # on top, percentage below, both in the same sign color.
+        pnl_usd, pnl_pct = trade_pnl(t, prices)
+        if pnl_usd is None:
+            pnl_cell = f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#555555;">—</td>'
+        else:
+            pnl_color = mask_color("#00d4aa" if pnl_usd >= 0 else "#ff6b35")
+            pnl_sign  = "+" if pnl_usd >= 0 else "-"
+            _amt_str  = f"{pnl_sign}${abs(pnl_usd):,.2f}"
+            pnl_lines = f'<div style="color:{pnl_color};font-weight:600;font-size:13px;">{mask(_amt_str)}</div>'
+            if pnl_pct is not None:
+                _pct_str = f"({pnl_sign}{abs(pnl_pct):.1f}%)"
+                pnl_lines += f'<div style="color:{pnl_color};font-size:11px;opacity:0.8;">{mask(_pct_str)}</div>'
+            pnl_cell = f'<td style="position:static;padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;">{pnl_lines}</td>'
+
+        _qty_text   = mask(f'{t["qty"]:.4f}')
+        _total_text = mask(f'${t["total_usd"]:,.2f}')
+
+        html += (
+            f'<tr class="trade-journal-row" style="background:{row_bg};transition:background 0.15s ease;">'
+            f'<td style="{TD_LEFT}">{t["date"]}</td>'
+            f'<td style="padding:12px;text-align:left;border-bottom:1px solid #1e1e1e;font-weight:700;font-size:13px;color:#ffffff;">{dot}{t["ticker"]}</td>'
+            f'<td style="{TD_LEFT}">{action_html}</td>'
+            f'<td style="{TD}">{_qty_text}</td>'
+            f'<td style="{TD}">${t["price_usd"]:,.4f}</td>'
+            f'<td style="{TD}">{_total_text}</td>'
+            + pnl_cell +
+            f'<td style="{TD_LEFT}">{strat_html}</td>'
+            f'<td style="{TD_LEFT}">{funding_html}</td>'
+            f'</tr>'
+        )
+
+    html += "</tbody></table></div>"
+    return html
+
+
 def make_trade_record(ticker, action, qty, price_usd, date, strategy,
                        notes="", emotion="neutral", fees_usd=0.0, realized_pnl=None,
                        funding="cash"):
@@ -4277,6 +4415,8 @@ def main():
         journal_rows = filtered if filter_n == "All" else filtered[:filter_n]
 
         # ── Table HTML ──
+        # EMOTION_MAP is unused (pre-existing dead code, kept as-is — not
+        # part of this rebuild's scope).
         EMOTION_MAP = {
             "neutral":   "😐 neutral",
             "confident": "💪 confident",
@@ -4284,148 +4424,70 @@ def main():
             "fearful":   "😨 fearful",
             "greedy":    "🤑 greedy",
         }
-        STRATEGY_COLOR = {
-            "dca":         "#4a9eff",
-            "rebalance":   "#f7931a",
-            "momentum":    "#ab47bc",
-            "fundamental": "#00d4aa",
-            "other":       "#888888",
-        }
-        COLGROUP = (
-            '<colgroup>'
-            '<col style="width:120px">'   # Date
-            '<col style="width:100px">'   # Ticker
-            '<col style="width:90px">'    # Action
-            '<col style="width:100px">'   # Qty
-            '<col style="width:130px">'   # Price (USD)
-            '<col style="width:130px">'   # Total (USD)
-            '<col style="width:150px">'   # P&L (USD)
-            '<col style="width:120px">'   # Strategy
-            '<col style="width:110px">'   # Funding
-            '</colgroup>'
-        )
-        TH = ("padding:8px 10px; border:1px solid #e0e0e0; font-size:11px; "
-              "font-family:'IBM Plex Mono',monospace; background:#f5f5f5; "
-              "color:#1a1a1a; font-weight:600; white-space:nowrap;")
 
-        header_html = (
-            '<div style="overflow-x:auto; margin:0; padding:0;">'
-            '<table style="width:100%; border-collapse:collapse; font-family:\'IBM Plex Mono\',monospace; font-size:12px; table-layout:fixed;">'
-            + COLGROUP +
-            '<thead><tr>'
-            f'<th style="{TH} text-align:left;">Date</th>'
-            f'<th style="{TH} text-align:left;">Ticker</th>'
-            f'<th style="{TH} text-align:left;">Action</th>'
-            f'<th style="{TH} text-align:right;">Qty</th>'
-            f'<th style="{TH} text-align:right;">Price (USD)</th>'
-            f'<th style="{TH} text-align:right;">Total (USD)</th>'
-            f'<th style="{TH} text-align:right;">P&amp;L (USD)</th>'
-            f'<th style="{TH} text-align:left;">Strategy</th>'
-            f'<th style="{TH} text-align:left;">Funding</th>'
-            '</tr></thead></table></div>'
+        # Ticker -> type, for the same colored dot Holdings uses. Only
+        # covers currently-held tickers (df); a fully-sold ticker falls
+        # back to the neutral grey dot inside generate_trade_journal_table.
+        ticker_type_map = dict(zip(df["ticker"], df["type"]))
+
+        # One HTML <table> (same construction as generate_holdings_table)
+        # so header + rows scroll together as a single synchronised block —
+        # this is what fixes the independent per-row mobile scroll bug.
+        html_table = generate_trade_journal_table(journal_rows, prices, ticker_type_map)
+        tj_height = 52 + (len(journal_rows) * 57)
+        components.html(html_table, height=tj_height, scrolling=False)
+        st.markdown(
+            '<style>iframe{display:block;}</style>'
+            '<div style="margin-top:-2rem;"></div>',
+            unsafe_allow_html=True,
         )
 
-        def _trade_pnl(t, prices):
-            """Return (pnl_usd, pnl_pct) for a trade row, or (None, None) when
-            it can't be honestly computed (no fabricated numbers).
-            BUY  -> unrealized P&L of this lot at the current market price.
-            SELL -> realized P&L already stored on the record."""
-            price_usd = t.get("price_usd") or 0
-            qty       = t.get("qty") or 0
+        # ── Delete a trade ──
+        # st.button cannot live inside components.html() (no bidirectional
+        # channel back to Python without building a full custom component),
+        # so deletion is a native selectbox + confirm checkbox + button
+        # instead of the old detached per-row button. Options are built
+        # from journal_rows, so you can only delete what's on screen —
+        # same scope the old per-row button had.
+        if journal_rows:
+            _del_labels = []
+            _del_id_by_label = {}
+            for t in journal_rows:
+                _amt = mask(f"${t['total_usd']:,.2f}")
+                _label = f"{t['date']} · {t['ticker']} · {t['action']} · {_amt}"
+                if _label in _del_id_by_label:
+                    _label = f"{_label} · #{t['id'][:6]}"
+                _del_labels.append(_label)
+                _del_id_by_label[_label] = t["id"]
 
-            if t["action"] == "SELL":
-                realized = t.get("realized_pnl")
-                if realized is None:
-                    return None, None
-                cost_basis = price_usd * qty - realized
-                if cost_basis == 0:
-                    return realized, None  # guard against division by zero
-                return realized, realized / cost_basis * 100
-
-            # BUY
-            if not price_usd:
-                return None, None
-            current_price = prices.get(str(t.get("ticker", "")).upper())
-            if current_price is None or current_price <= 0:
-                return None, None
-            pnl_usd = (current_price - price_usd) * qty
-            pnl_pct = (current_price / price_usd - 1) * 100
-            return pnl_usd, pnl_pct
-
-        def _row_html(t, idx, prices):
-            row_bg = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
-            TD = (f"padding:8px 10px; border:1px solid #e0e0e0; font-size:12px; "
-                  f"font-family:'IBM Plex Mono',monospace; background:{row_bg}; color:#1a1a1a;")
-
-            if t["action"] == "BUY":
-                action_html = '<span style="background:#d4f5ee;color:#007a5e;padding:2px 8px;border-radius:4px;font-weight:600;">BUY</span>'
-            else:
-                action_html = '<span style="background:#ffe0d4;color:#cc3300;padding:2px 8px;border-radius:4px;font-weight:600;">SELL</span>'
-
-            strat = t.get("strategy", "other")
-            strat_color = STRATEGY_COLOR.get(strat, "#888888")
-            strat_html = f'<span style="color:{strat_color};">{strat}</span>'
-
-            funding = t.get("funding", "cash") or "cash"
-            funding_html = (
-                '<span style="color:#00d4aa;">💰 cash</span>' if funding == "cash"
-                else '<span style="color:#ab47bc;">🌐 external</span>'
-            )
-
-            pnl_usd, pnl_pct = _trade_pnl(t, prices)
-            if pnl_usd is None:
-                pnl_html = f'<td style="{TD} text-align:right; color:#999;">—</td>'
-            else:
-                # Same green/red as the Holdings table's P&L column
-                pnl_color = mask_color("#00d4aa" if pnl_usd >= 0 else "#ff6b35")
-                pnl_sign  = "+" if pnl_usd >= 0 else "-"
-                pnl_text  = f"{pnl_sign}${abs(pnl_usd):,.2f}"
-                if pnl_pct is not None:
-                    pct_sign = "+" if pnl_pct >= 0 else "-"
-                    pnl_text += f" ({pct_sign}{abs(pnl_pct):.1f}%)"
-                pnl_html = f'<td style="{TD} text-align:right; color:{pnl_color}; font-weight:600;">{mask(pnl_text)}</td>'
-
-            _qty_str   = f'{t["qty"]:.4f}'
-            _total_str = f'${t["total_usd"]:,.2f}'
-            _qty_text   = mask(_qty_str)
-            _total_text = mask(_total_str)
-
-            return (
-                '<div style="overflow-x:auto; margin:0; margin-top:-1px; margin-bottom:0; padding:0;">'
-                '<table style="width:100%; border-collapse:collapse; font-family:\'IBM Plex Mono\',monospace; font-size:12px; table-layout:fixed; margin:0; padding:0;">'
-                + COLGROUP +
-                f'<tbody><tr>'
-                f'<td style="{TD} text-align:left;">{t["date"]}</td>'
-                f'<td style="{TD} text-align:left; font-weight:700;">{t["ticker"]}</td>'
-                f'<td style="{TD} text-align:left;">{action_html}</td>'
-                f'<td style="{TD} text-align:right;">{_qty_text}</td>'
-                f'<td style="{TD} text-align:right;">${t["price_usd"]:,.4f}</td>'
-                f'<td style="{TD} text-align:right;">{_total_text}</td>'
-                + pnl_html +
-                f'<td style="{TD} text-align:left;">{strat_html}</td>'
-                f'<td style="{TD} text-align:left;">{funding_html}</td>'
-                f'</tr></tbody></table></div>'
-            )
-
-        c_head, c_spacer = st.columns([18, 1])
-        with c_head:
-            st.markdown(header_html, unsafe_allow_html=True)
-        with c_spacer:
-            st.markdown("")
-
-        for idx, t in enumerate(journal_rows):
-            c_row, c_del = st.columns([18, 1])
-            with c_row:
-                st.markdown(_row_html(t, idx, prices), unsafe_allow_html=True)
-            with c_del:
-                if st.button("🗑", key=f"del_{t['id'][:8]}", help="Delete this trade"):
-                    fresh = load_portfolio()
-                    fresh["trades"] = [x for x in fresh["trades"] if x["id"] != t["id"]]
-                    save_portfolio(fresh)
-                    st.success("✅ Trade deleted")
-                    # Update session cache immediately so UI reflects change without GSheet re-read
-                    st.session_state["portfolio_cache"] = fresh
-                    st.rerun()
+            _NO_SELECTION = "— Select a trade —"
+            col_del_sel, col_del_chk, col_del_btn = st.columns([5, 2, 2])
+            with col_del_sel:
+                _del_choice = st.selectbox(
+                    "Delete a trade", [_NO_SELECTION] + _del_labels,
+                    key="tj_delete_select",
+                )
+            with col_del_chk:
+                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                _del_confirm = st.checkbox("Confirm delete", key="tj_delete_confirm")
+            with col_del_btn:
+                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                if st.button("🗑 Delete", key="tj_delete_btn"):
+                    if _del_choice == _NO_SELECTION:
+                        st.warning("Select a trade first.")
+                    elif not _del_confirm:
+                        st.warning('Check "Confirm delete" first.')
+                    else:
+                        _target_id = _del_id_by_label[_del_choice]
+                        fresh = load_portfolio()
+                        fresh["trades"] = [x for x in fresh["trades"] if x["id"] != _target_id]
+                        save_portfolio(fresh)
+                        st.success("✅ Trade deleted")
+                        # Update session cache immediately so UI reflects change without GSheet re-read
+                        st.session_state["portfolio_cache"] = fresh
+                        st.session_state.pop("tj_delete_select", None)
+                        st.session_state.pop("tj_delete_confirm", None)
+                        st.rerun()
 
         # ── Summary totals ──
         # Computed from `filtered` (Asset/Action filters only) so the "Show
@@ -4458,15 +4520,15 @@ def main():
                 continue
             if str(t.get("ticker", "")).upper() not in _held_tickers:
                 continue  # fully sold / not currently held -> no open position
-            _pnl_usd, _ = _trade_pnl(t, prices)
+            _pnl_usd, _ = trade_pnl(t, prices)
             if _pnl_usd is None:
                 continue  # current_price unavailable, or price_usd 0/missing
             _unrealized_pnls.append(_pnl_usd)
 
         st.markdown(
-            '<div style="text-align:right; padding:10px 12px; margin-top:-1px; '
+            '<div style="text-align:right; padding:10px 12px; margin-top:8px; '
             'font-family:\'IBM Plex Mono\',monospace; font-size:12px; color:#888; '
-            'border:1px solid #e0e0e0; border-top:none; line-height:2;">'
+            'background:#161616; border:1px solid #2a2a2a; border-radius:8px; line-height:2;">'
             + _summary_line("Total realized P&amp;L (SELL)", _realized_pnls) + '<br>'
             + _summary_line("Total unrealized P&amp;L (BUY)", _unrealized_pnls) +
             '</div>',
