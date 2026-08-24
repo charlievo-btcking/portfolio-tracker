@@ -938,97 +938,6 @@ def build_holdings_df(holdings, prices, usdcad):
     return df, total_usd
 
 # ─── Charts ───────────────────────────────────────────────────────────────────
-def pie_chart(df, basis="value"):
-    """basis: "value" (current market value_usd, default) or "cost"
-    (initial cost basis, cost_usd = qty * acb_usd — what was actually paid).
-    Same asset -> color mapping regardless of basis (colors keyed by sorted
-    position in the value-based order), so calling this twice — once per
-    basis, side by side — keeps each asset's color consistent between the
-    two charts for easy comparison."""
-    _priv = is_privacy_on()
-    _col = "value_usd" if basis == "value" else "cost_usd"
-    _basis_label = "Value" if basis == "value" else "Cost"
-
-    # Always establish color assignment from the VALUE order (even when
-    # basis="cost") so the same asset gets the same color in both charts.
-    _order_df = df.sort_values("value_usd", ascending=False).reset_index(drop=True)
-    colors = [
-        "#f7931a", "#00d4aa", "#4a9eff", "#ffd700", "#ab47bc",
-        "#ff6b35", "#26c6da", "#66bb6a", "#ef5350", "#78909c", "#ff8a65",
-    ]
-    color_map = {name: colors[i % len(colors)] for i, name in enumerate(_order_df["name"])}
-
-    df_sorted = df.sort_values(_col, ascending=False).reset_index(drop=True)
-    total = df_sorted[_col].sum()
-    slice_colors = [color_map[n] for n in df_sorted["name"]]
-
-    text_labels = []
-    for _, row in df_sorted.iterrows():
-        pct = row[_col] / total * 100 if total > 0 else 0
-        if _priv or pct < 1.0:
-            text_labels.append("")
-        else:
-            text_labels.append(f"{row['name']}<br>{pct:.1f}%")
-
-    fig = go.Figure()
-
-    _pie_hover = (
-        {"hoverinfo": "skip"} if _priv
-        else {"hovertemplate": f"<b>%{{label}}</b><br>{_basis_label}: $%{{value:,.0f}}<br>%{{percent}}<extra></extra>"}
-    )
-
-    fig.add_trace(go.Pie(
-        labels=df_sorted["name"],
-        values=df_sorted[_col],
-        text=text_labels,
-        textinfo="none" if _priv else "text",
-        textposition="outside",
-        hole=0.65,
-        marker=dict(colors=slice_colors, line=dict(color="#ffffff", width=3)),
-        pull=[0.03 if i == 0 else 0 for i in range(len(df_sorted))],
-        rotation=90,
-        sort=False,
-        textfont=dict(family="IBM Plex Mono", size=11, color="#333333"),
-        **_pie_hover,
-    ))
-
-    fig.update_traces(automargin=True)
-
-    _center_value = "••••" if _priv else f"${total:,.0f}"
-
-    fig.update_layout(
-        title=dict(
-            text=(f"Portfolio Allocation  "
-                  f"<span style='font-size:11px;color:#888;'>by {_basis_label}</span>"),
-            font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
-            x=0,
-            xanchor="left",
-            pad=dict(l=8),
-        ),
-        paper_bgcolor="#ffffff",
-        plot_bgcolor="#ffffff",
-        font=dict(family="IBM Plex Mono", color="#333333"),
-        margin=dict(t=60, b=80, l=120, r=120),
-        height=480,
-        showlegend=False,
-        annotations=[
-            dict(
-                text=f"<b>{_center_value}</b>",
-                x=0.5, y=0.55,
-                font=dict(size=18, color="#1a1a1a", family="IBM Plex Mono"),
-                showarrow=False,
-            ),
-            dict(
-                text="PORTFOLIO",
-                x=0.5, y=0.42,
-                font=dict(size=10, color="#999999", family="IBM Plex Mono"),
-                showarrow=False,
-            ),
-        ],
-    )
-
-    return fig
-
 def waterfall_pnl_chart(df):
     """P&L bars sorted high to low + Target % 1/2/3 diamonds on right Y axis."""
     _priv = is_privacy_on()
@@ -1324,7 +1233,7 @@ def cost_vs_value_chart(df):
     df_plot = df[(df["type"] != "cash") & (df["qty"] > 0)].copy()
     if df_plot.empty:
         return None
-    df_plot = df_plot.sort_values("value_usd", ascending=False).reset_index(drop=True)
+    df_plot = df_plot.sort_values("cost_usd", ascending=False).reset_index(drop=True)
 
     names  = df_plot["name"].tolist()
     costs  = df_plot["cost_usd"].tolist()
@@ -4662,25 +4571,16 @@ def main():
         except Exception:
             _vol_data = {}
 
-    # Row 1: Pie by Value + Pie by Cost, side by side (two separate donuts
-    # instead of one nested one — same color per asset in both so they're
-    # still easy to compare).
+    # Row 1: Cost vs Value — replaces the old pie charts entirely.
     # Charts always render — when privacy mode is on, each chart function
     # strips its own asset names / dollar figures / percentages internally
-    # (see is_privacy_on() branches inside pie_chart, risk_reward_chart, etc.)
-    ch1, ch2 = st.columns(2)
-    with ch1:
-        try:
-            st.plotly_chart(pie_chart(df, basis="value"), use_container_width=True,
-                            key="alloc_pie_value_v3")
-        except Exception as e:
-            st.caption(f"Chart unavailable: {e}")
-    with ch2:
-        try:
-            st.plotly_chart(pie_chart(df, basis="cost"), use_container_width=True,
-                            key="alloc_pie_cost_v3")
-        except Exception as e:
-            st.caption(f"Chart unavailable: {e}")
+    # (see is_privacy_on() branches inside cost_vs_value_chart, risk_reward_chart, etc.)
+    try:
+        _cv_fig = cost_vs_value_chart(df)
+        if _cv_fig:
+            st.plotly_chart(_cv_fig, use_container_width=True, key="alloc_cost_value_v1")
+    except Exception as e:
+        st.caption(f"Cost vs Value error: {e}")
 
     # Row 2: Risk/Reward + Heatmap
     ch3, ch4 = st.columns(2)
@@ -4713,21 +4613,12 @@ def main():
         except Exception as e:
             st.caption(f"Waterfall error: {e}")
 
-    # Row 4: Cost vs Value (dumbbell) + Risk Position Sizing
-    ch7, ch8 = st.columns(2)
-    with ch7:
-        try:
-            _cv_fig = cost_vs_value_chart(df)
-            if _cv_fig:
-                st.plotly_chart(_cv_fig, use_container_width=True, key="alloc_cost_value_v1")
-        except Exception as e:
-            st.caption(f"Cost vs Value error: {e}")
-    with ch8:
-        try:
-            st.plotly_chart(risk_position_sizing_chart(df),
-                            use_container_width=True, key="alloc_risk_pos_v1")
-        except Exception as e:
-            st.caption(f"Risk position chart error: {e}")
+    # Row 4: Risk Position Sizing (alone — Cost vs Value moved up to Row 1)
+    try:
+        st.plotly_chart(risk_position_sizing_chart(df),
+                        use_container_width=True, key="alloc_risk_pos_v1")
+    except Exception as e:
+        st.caption(f"Risk position chart error: {e}")
 
     # ── PnL History ──
     st.markdown('<div class="section-title">📈 PnL History (30 Days)</div>',
