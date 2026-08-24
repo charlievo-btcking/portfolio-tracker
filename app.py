@@ -2104,7 +2104,6 @@ def generate_holdings_table(display_df, df):
         gain_usd  = o["gain_usd"]
         gain_pct  = o["gain_pct"]
         alloc_pct = o["alloc_pct"]
-        drift_pct = o["drift_pct"]
         target1   = o["target_pct"]
         target2   = o.get("target_pct_2", 0)
         target3   = o.get("target_pct_3", 0)
@@ -2113,9 +2112,6 @@ def generate_holdings_table(display_df, df):
         dc  = DOT_COLOR.get(atype, "#888888")
         dot = (f'<span style="display:inline-block;width:7px;height:7px;border-radius:50%;'
                f'background:{dc};margin-right:8px;vertical-align:middle;"></span>')
-
-        # Actual % cell
-        bar_cell = f'<td style="text-align:right;padding:12px;border-bottom:1px solid #1e1e1e;color:#e0e0e0;">{alloc_pct:.1f}%</td>'
 
         CASH_DASH = "padding:12px;text-align:right;color:#444444;font-family:'IBM Plex Mono',monospace;"
         CASH_PCT  = "padding:12px;text-align:right;color:#888888;font-family:'IBM Plex Mono',monospace;"
@@ -2583,7 +2579,6 @@ def sidebar_editor(portfolio, prices):
                 selected_type = st.selectbox("Type", _type_opts,
                                              index=_type_opts.index(_cur_type),
                                              key=f"type_{tkr}")
-                price = prices.get(h["ticker"], 0)
 
                 # ── Input 1: Quantity ──
                 if is_privacy_on():
@@ -3712,7 +3707,6 @@ def fetch_etf_netflow() -> dict:
             # Parse rows to find the most recent DATE row
             # (skip any row where first cell is not a valid date)
             import re as _re
-            from datetime import datetime as _dt
 
             rows = _re.findall(r'<tr[^>]*>(.*?)</tr>', html, _re.DOTALL | _re.IGNORECASE)
 
@@ -3902,11 +3896,9 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         # Long/Short ratio
         ls        = d.get("ls_ratio")
         long_pct  = d.get("long_pct")
-        short_pct = d.get("short_pct")
         if ls is not None:
             if long_pct is None:
                 long_pct  = round(ls / (1 + ls) * 100, 1)
-                short_pct = round(100 - long_pct, 1)
             if ls >= 1.0:
                 lbg, lfg = "#d4f5ee", "#007a5e"   # longs dominant — green
             else:
@@ -4225,11 +4217,9 @@ def main():
     total_cad   = total_usd * usdcad
     total_cost  = df["cost_usd"].sum()
     total_gain  = total_usd - total_cost
-    total_gain_pct = (total_gain / total_cost * 100) if total_cost > 0 else 0
     _realized_pnl_total  = portfolio.get("realized_pnl_total", 0) or 0
     total_gain_combined  = total_gain + _realized_pnl_total
     total_gain_pct_combined = (total_gain_combined / total_cost * 100) if total_cost > 0 else 0.0
-    alert_count = df["alert"].sum()
 
     # ── Top metrics ──
     prices_7d = fetch_prices_7d(
@@ -4438,13 +4428,6 @@ def main():
         journal_rows = filtered if filter_n == "All" else filtered[:filter_n]
 
         # ── Table HTML ──
-        EMOTION_MAP = {
-            "neutral":   "😐 neutral",
-            "confident": "💪 confident",
-            "fomo":      "🚀 fomo",
-            "fearful":   "😨 fearful",
-            "greedy":    "🤑 greedy",
-        }
         def _trade_pnl(t, prices):
             """Return (pnl_usd, pnl_pct) for a trade row, or (None, None) when
             it can't be honestly computed (no fabricated numbers).
