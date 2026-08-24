@@ -2223,13 +2223,12 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
         "other":       "#888888",
     }
 
-    # Bigger than Holdings' own 12px/12-13px on purpose — the previous pass
-    # matched Holdings exactly and still read as cramped, so this goes
-    # noticeably larger. No table-layout:fixed/colgroup: that fixed-width
-    # scheme existed only so separate per-row mini-tables would still line
-    # up as columns; with one real <table> now, auto layout lets columns
-    # size to their content.
-    TH = ("padding:16px 14px; border:1px solid #e0e0e0; font-size:13px; "
+    # Matches Holdings' own sizing exactly (TH 14px/12px padding, 11px font;
+    # TD 12px padding, 12px font via the table-level font-size below). No
+    # table-layout:fixed/colgroup: that fixed-width scheme existed only so
+    # separate per-row mini-tables would still line up as columns; with one
+    # real <table> now, auto layout lets columns size to their content.
+    TH = ("padding:14px 12px; border:1px solid #e0e0e0; font-size:11px; "
           "font-family:'IBM Plex Mono',monospace; background:#f5f5f5; "
           "color:#1a1a1a; font-weight:700; white-space:nowrap; "
           "vertical-align:middle; line-height:1.4; box-sizing:border-box;")
@@ -2242,7 +2241,7 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
         "}"
         "</style>"
         '<div class="tj-table-wrap" style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;">'
-        '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:15px;">'
+        '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:12px;">'
         '<thead><tr>'
         f'<th style="{TH} text-align:left;">Date</th>'
         f'<th style="{TH} text-align:left;">Ticker</th>'
@@ -2259,7 +2258,7 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
 
     for idx, t in enumerate(journal_rows):
         row_bg = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
-        TD = (f"padding:16px 14px; border:1px solid #e0e0e0; font-size:15px; "
+        TD = (f"padding:12px; border:1px solid #e0e0e0; font-size:12px; "
               f"font-family:'IBM Plex Mono',monospace; background:{row_bg}; color:#1a1a1a; "
               f"vertical-align:middle; line-height:1.4; box-sizing:border-box;")
 
@@ -2308,7 +2307,7 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
         _del_html = (
             f'<td style="{TD} text-align:center;">'
             f'<a href="?del_trade={t["id"]}" target="_top" '
-            f'style="text-decoration:none;font-size:15px;line-height:1.4;" '
+            f'style="text-decoration:none;font-size:13px;line-height:1.4;" '
             f'title="Delete this trade" '
             f'onclick="return confirm(\'Delete this trade?\');">🗑</a>'
             f'</td>'
@@ -4399,11 +4398,10 @@ def main():
         # st.query_params check near the top of main() (see there for the
         # actual delete/save code) — nothing here writes anything.
         _tj_table_html = generate_trade_journal_table_light(journal_rows, prices, _trade_pnl)
-        # 56 + rows*54 undershot slightly — the last row's bottom border was
-        # getting clipped by the iframe's fixed height. Small buffer added
-        # back so the closing border always fits without reopening the big
-        # gap this was tightened to remove.
-        _tj_table_height = 68 + (len(journal_rows) * 54)
+        # Row height shrunk back down along with the font/padding size
+        # match to Holdings (single-line rows, no two-line P&L stacking,
+        # so shorter than Holdings' own 57px/row).
+        _tj_table_height = 56 + (len(journal_rows) * 44)
         components.html(_tj_table_html, height=_tj_table_height, scrolling=False)
         st.markdown(
             '<style>iframe{display:block;}</style>'
