@@ -4513,7 +4513,7 @@ def main():
         st.markdown(
             '<div style="text-align:right; padding:10px 12px; margin-top:-1px; '
             'font-family:\'IBM Plex Mono\',monospace; font-size:12px; color:#888; '
-            'border:1px solid #e0e0e0; border-top:none; line-height:2;">'
+            'line-height:2;">'
             + _summary_line("Total realized P&amp;L (SELL)", _realized_pnls) + '<br>'
             + _summary_line("Total unrealized P&amp;L (BUY)", _unrealized_pnls) +
             '</div>',
