@@ -4492,7 +4492,7 @@ def main():
         except Exception:
             _vol_data = {}
 
-    # Row 1: Cost vs Value + Current Return
+    # Row 1: Cost vs Value + PnL by Asset
     # Charts always render — when privacy mode is on, each chart function
     # strips its own asset names / dollar figures / percentages internally
     # (see is_privacy_on() branches inside cost_vs_value_chart, risk_reward_chart, etc.)
@@ -4506,20 +4506,19 @@ def main():
             st.caption(f"Cost vs Value error: {e}")
     with ch2:
         try:
+            st.plotly_chart(waterfall_pnl_chart(df),
+                            use_container_width=True, key="alloc_wf_v2")
+        except Exception as e:
+            st.caption(f"Waterfall error: {e}")
+
+    # Row 2: Recovery Road + Heatmap
+    ch3, ch4 = st.columns(2)
+    with ch3:
+        try:
             st.plotly_chart(recovery_road_chart(df),
                             use_container_width=True, key="alloc_recovery_v1")
         except Exception as e:
             st.caption(f"Recovery road error: {e}")
-
-    # Row 2: Risk/Reward + Heatmap
-    ch3, ch4 = st.columns(2)
-    with ch3:
-        try:
-            st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
-                            use_container_width=True,
-                            key="alloc_rr_v2")
-        except Exception as e:
-            st.caption(f"Risk/Reward error: {e}")
     with ch4:
         try:
             st.plotly_chart(portfolio_heatmap(df),
@@ -4527,14 +4526,15 @@ def main():
         except Exception as e:
             st.caption(f"Heatmap error: {e}")
 
-    # Row 3: Waterfall + Risk Position Sizing
+    # Row 3: Risk/Reward + Risk Position Sizing
     ch5, ch6 = st.columns(2)
     with ch5:
         try:
-            st.plotly_chart(waterfall_pnl_chart(df),
-                            use_container_width=True, key="alloc_wf_v2")
+            st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
+                            use_container_width=True,
+                            key="alloc_rr_v2")
         except Exception as e:
-            st.caption(f"Waterfall error: {e}")
+            st.caption(f"Risk/Reward error: {e}")
     with ch6:
         try:
             st.plotly_chart(risk_position_sizing_chart(df),
