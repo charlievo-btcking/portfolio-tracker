@@ -4475,7 +4475,7 @@ def main():
         except Exception:
             _vol_data = {}
 
-    # Row 1: Cost vs Value + Heatmap
+    # Row 1: Cost vs Value + Current Return
     # Charts always render — when privacy mode is on, each chart function
     # strips its own asset names / dollar figures / percentages internally
     # (see is_privacy_on() branches inside cost_vs_value_chart, risk_reward_chart, etc.)
@@ -4489,12 +4489,12 @@ def main():
             st.caption(f"Cost vs Value error: {e}")
     with ch2:
         try:
-            st.plotly_chart(portfolio_heatmap(df),
-                            use_container_width=True, key="alloc_heatmap_v1")
+            st.plotly_chart(recovery_road_chart(df),
+                            use_container_width=True, key="alloc_recovery_v1")
         except Exception as e:
-            st.caption(f"Heatmap error: {e}")
+            st.caption(f"Recovery road error: {e}")
 
-    # Row 2: Risk/Reward + Recovery Road
+    # Row 2: Risk/Reward + Heatmap
     ch3, ch4 = st.columns(2)
     with ch3:
         try:
@@ -4505,10 +4505,10 @@ def main():
             st.caption(f"Risk/Reward error: {e}")
     with ch4:
         try:
-            st.plotly_chart(recovery_road_chart(df),
-                            use_container_width=True, key="alloc_recovery_v1")
+            st.plotly_chart(portfolio_heatmap(df),
+                            use_container_width=True, key="alloc_heatmap_v1")
         except Exception as e:
-            st.caption(f"Recovery road error: {e}")
+            st.caption(f"Heatmap error: {e}")
 
     # Row 3: Waterfall + Risk Position Sizing
     ch5, ch6 = st.columns(2)
