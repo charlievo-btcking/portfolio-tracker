@@ -4463,10 +4463,11 @@ def main():
         # st.query_params check near the top of main() (see there for the
         # actual delete/save code) — nothing here writes anything.
         _tj_table_html = generate_trade_journal_table_light(journal_rows, prices, _trade_pnl)
-        # Tightened from 60 + rows*66 — that overestimated actual row height
-        # (16px padding + 15px font ≈ 53px/row with collapsed borders), which
-        # left a large empty gap between the table and the summary lines below.
-        _tj_table_height = 56 + (len(journal_rows) * 54)
+        # 56 + rows*54 undershot slightly — the last row's bottom border was
+        # getting clipped by the iframe's fixed height. Small buffer added
+        # back so the closing border always fits without reopening the big
+        # gap this was tightened to remove.
+        _tj_table_height = 68 + (len(journal_rows) * 54)
         components.html(_tj_table_html, height=_tj_table_height, scrolling=False)
         st.markdown(
             '<style>iframe{display:block;}</style>'
