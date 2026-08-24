@@ -2260,8 +2260,14 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
     one scroll container, dropped into components.html()) so header and
     rows scroll together as one block on mobile instead of each row
     scrolling independently. Colors/fonts/padding are the Trade Journal's
-    existing light theme values, not Holdings' dark theme — pure scroll
-    fix, no restyle, no other behavior change.
+    light theme, sized up (bigger padding/font than the old cramped
+    per-row version) to read clearly instead of feeling tiny.
+
+    Each row ends with a 🗑 delete LINK (<a href="?del_trade=ID"
+    target="_top">) — a plain browser navigation, not a JS bridge, so a
+    click still works despite the table living inside components.html()'s
+    iframe. The actual delete is performed by main() reading
+    st.query_params — this function only builds the link's href string.
 
     Pure function: takes data in, returns an HTML string. Never calls
     save_portfolio(), never writes to portfolio.json or the Google Sheet,
@@ -2277,24 +2283,25 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
         "other":       "#888888",
     }
 
-    # Padding matches Holdings' TD/TH (12px) instead of the old cramped 8px —
-    # and no table-layout:fixed/colgroup: that fixed-width scheme existed only
-    # so separate per-row mini-tables would still line up as columns. With one
-    # real <table> now, auto layout (same as Holdings) lets columns size to
-    # their content instead of stretching thin across the full page width.
-    TH = ("padding:12px; border:1px solid #e0e0e0; font-size:11px; "
+    # Bigger than Holdings' own 12px/12-13px on purpose — the previous pass
+    # matched Holdings exactly and still read as cramped, so this goes
+    # noticeably larger. No table-layout:fixed/colgroup: that fixed-width
+    # scheme existed only so separate per-row mini-tables would still line
+    # up as columns; with one real <table> now, auto layout lets columns
+    # size to their content.
+    TH = ("padding:16px 14px; border:1px solid #e0e0e0; font-size:13px; "
           "font-family:'IBM Plex Mono',monospace; background:#f5f5f5; "
-          "color:#1a1a1a; font-weight:600; white-space:nowrap;")
+          "color:#1a1a1a; font-weight:700; white-space:nowrap;")
 
     html = (
         "<style>"
         "@media (max-width: 768px) {"
         "  .tj-table-wrap { overflow-x: auto !important; -webkit-overflow-scrolling: touch !important; }"
-        "  .tj-table-wrap table { min-width: 1100px !important; }"
+        "  .tj-table-wrap table { min-width: 1200px !important; }"
         "}"
         "</style>"
         '<div class="tj-table-wrap" style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;">'
-        '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:13px;">'
+        '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:15px;">'
         '<thead><tr>'
         f'<th style="{TH} text-align:left;">Date</th>'
         f'<th style="{TH} text-align:left;">Ticker</th>'
@@ -2305,18 +2312,19 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
         f'<th style="{TH} text-align:right;">P&amp;L (USD)</th>'
         f'<th style="{TH} text-align:left;">Strategy</th>'
         f'<th style="{TH} text-align:left;">Funding</th>'
+        f'<th style="{TH} text-align:center;"></th>'
         '</tr></thead><tbody>'
     )
 
     for idx, t in enumerate(journal_rows):
         row_bg = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
-        TD = (f"padding:12px; border:1px solid #e0e0e0; font-size:13px; "
+        TD = (f"padding:16px 14px; border:1px solid #e0e0e0; font-size:15px; "
               f"font-family:'IBM Plex Mono',monospace; background:{row_bg}; color:#1a1a1a;")
 
         if t["action"] == "BUY":
-            action_html = '<span style="background:#d4f5ee;color:#007a5e;padding:2px 8px;border-radius:4px;font-weight:600;">BUY</span>'
+            action_html = '<span style="background:#d4f5ee;color:#007a5e;padding:3px 10px;border-radius:4px;font-weight:600;">BUY</span>'
         else:
-            action_html = '<span style="background:#ffe0d4;color:#cc3300;padding:2px 8px;border-radius:4px;font-weight:600;">SELL</span>'
+            action_html = '<span style="background:#ffe0d4;color:#cc3300;padding:3px 10px;border-radius:4px;font-weight:600;">SELL</span>'
 
         strat = t.get("strategy", "other")
         strat_color = STRATEGY_COLOR.get(strat, "#888888")
@@ -2346,6 +2354,15 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
         _qty_text   = mask(_qty_str)
         _total_text = mask(_total_str)
 
+        _del_html = (
+            f'<td style="{TD} text-align:center;">'
+            f'<a href="?del_trade={t["id"]}" target="_top" '
+            f'style="text-decoration:none;font-size:16px;" '
+            f'title="Delete this trade" '
+            f'onclick="return confirm(\'Delete this trade?\');">🗑</a>'
+            f'</td>'
+        )
+
         html += (
             '<tr>'
             f'<td style="{TD} text-align:left;">{t["date"]}</td>'
@@ -2357,6 +2374,7 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
             + pnl_html +
             f'<td style="{TD} text-align:left;">{strat_html}</td>'
             f'<td style="{TD} text-align:left;">{funding_html}</td>'
+            + _del_html +
             '</tr>'
         )
 
@@ -4064,6 +4082,22 @@ def main():
     portfolio["holdings"] = prune_zero_holdings(portfolio["holdings"])
     portfolio["holdings"] = sort_holdings(portfolio["holdings"])
 
+    # ── Trade delete via query param (link inside the Trade Journal table) ──
+    # st.button can't live inside components.html()'s iframe, so the delete
+    # control there is a plain <a href="?del_trade=ID" target="_top"> — a
+    # real browser navigation (not a JS bridge), which breaks out of the
+    # iframe and reloads the top-level app with the id in the URL. Handled
+    # here, as early in the script as possible, before anything else renders.
+    _del_trade_id = st.query_params.get("del_trade")
+    if _del_trade_id:
+        fresh = load_portfolio()
+        if any(x["id"] == _del_trade_id for x in fresh.get("trades", [])):
+            fresh["trades"] = [x for x in fresh["trades"] if x["id"] != _del_trade_id]
+            save_portfolio(fresh)
+            st.session_state["portfolio_cache"] = fresh
+        st.query_params.clear()
+        st.rerun()
+
     # ── Header ──
     _btc_svg = '<svg width="36" height="36" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle;margin-right:10px;flex-shrink:0;"><circle cx="16" cy="16" r="16" fill="#f7931a"/><path d="M22.1 14.3c.3-2-1.2-3.1-3.3-3.8l.7-2.7-1.6-.4-.6 2.6-1.3-.3.6-2.6-1.6-.4-.7 2.7-1-.3v-.1l-2.2-.5-.4 1.7s1.2.3 1.2.3c.6.2.8.6.7 1l-.7 2.9v.1L11 17.9c-.1.3-.4.8-1.1.6 0 0-1.2-.3-1.2-.3l-.8 1.8 2.1.5 1.1.3-.7 2.7 1.6.4.7-2.7 1.3.3-.7 2.7 1.6.4.7-2.7c2.7.5 4.8.3 5.6-2.1.7-2-.1-3.1-1.4-3.8.9-.3 1.7-.9 1.9-2.2zm-3.4 4.7c-.5 2-3.8.9-4.9.7l.9-3.4c1.1.3 4.5.8 4 2.7zm.5-4.7c-.5 1.8-3.3.9-4.2.7l.8-3.1c.9.2 3.8.6 3.4 2.4z" fill="white"/></svg>'
     st.markdown("""
@@ -4421,38 +4455,19 @@ def main():
             pnl_pct = (current_price / price_usd - 1) * 100
             return pnl_usd, pnl_pct
 
-        # ── Single unified table (was two tables — old per-row light table
-        # removed now that this one is confirmed to scroll correctly) ──
+        # ── Single unified table, delete link as the last column ──
         # RENDER-ONLY: reads journal_rows/prices only, calls no storage
-        # write of any kind.
+        # write of any kind itself. The 🗑 link's click is handled by the
+        # st.query_params check near the top of main() (see there for the
+        # actual delete/save code) — nothing here writes anything.
         _tj_table_html = generate_trade_journal_table_light(journal_rows, prices, _trade_pnl)
-        _tj_table_height = 52 + (len(journal_rows) * 57)
+        _tj_table_height = 60 + (len(journal_rows) * 66)
         components.html(_tj_table_html, height=_tj_table_height, scrolling=False)
         st.markdown(
             '<style>iframe{display:block;}</style>'
             '<div style="margin-top:-2rem;"></div>',
             unsafe_allow_html=True,
         )
-
-        # ── Delete button — same widget, same key, same click handler as
-        # before, untouched. Only the layout around it changed: label +
-        # button are now grouped tightly on the left (narrow columns +
-        # a trailing spacer) instead of stretched across the full page
-        # width, which was leaving a huge visual gap between them.
-        for idx, t in enumerate(journal_rows):
-            c_row, c_del, c_pad = st.columns([4, 1, 15])
-            with c_row:
-                _del_row_amt = mask(f"${t['total_usd']:,.2f}")
-                st.caption(f"{t['date']} · {t['ticker']} · {t['action']} · {_del_row_amt}")
-            with c_del:
-                if st.button("🗑", key=f"del_{t['id'][:8]}", help="Delete this trade"):
-                    fresh = load_portfolio()
-                    fresh["trades"] = [x for x in fresh["trades"] if x["id"] != t["id"]]
-                    save_portfolio(fresh)
-                    st.success("✅ Trade deleted")
-                    # Update session cache immediately so UI reflects change without GSheet re-read
-                    st.session_state["portfolio_cache"] = fresh
-                    st.rerun()
 
         # ── Summary totals ──
         # Computed from `filtered` (Asset/Action filters only) so the "Show
