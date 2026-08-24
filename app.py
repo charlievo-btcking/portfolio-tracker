@@ -2281,20 +2281,19 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
         if pnl_usd is None:
             pnl_html = f'<td style="{TD} text-align:right; color:#999;">—</td>'
         else:
-            # $ amount keeps the app's usual green/red; only the % gets the
-            # darker tone — requested separately from the $ color.
-            pnl_amt_color = mask_color("#00d4aa" if pnl_usd >= 0 else "#ff6b35")
-            pnl_pct_color = mask_color("#059669" if pnl_usd >= 0 else "#c2410c")
+            # Same green/red for both $ and % now — weight carries the
+            # distinction instead: $ bold, % light.
+            pnl_color = mask_color("#00d4aa" if pnl_usd >= 0 else "#ff6b35")
             pnl_sign  = "+" if pnl_usd >= 0 else "-"
             _amt_str = f"{pnl_sign}${abs(pnl_usd):,.2f}"
             _pct_html = ""
             if pnl_pct is not None:
                 pct_sign = "+" if pnl_pct >= 0 else "-"
                 _pct_str = f" ({pct_sign}{abs(pnl_pct):.1f}%)"
-                _pct_html = f'<span style="color:{pnl_pct_color};">{mask(_pct_str)}</span>'
+                _pct_html = f'<span style="font-weight:300;">{mask(_pct_str)}</span>'
             pnl_html = (
-                f'<td style="{TD} text-align:right; font-weight:600;">'
-                f'<span style="color:{pnl_amt_color};">{mask(_amt_str)}</span>'
+                f'<td style="{TD} text-align:right; color:{pnl_color};">'
+                f'<span style="font-weight:700;">{mask(_amt_str)}</span>'
                 f'{_pct_html}'
                 f'</td>'
             )
