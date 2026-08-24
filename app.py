@@ -2254,125 +2254,6 @@ def generate_holdings_table(display_df, df):
     return html
 
 
-def generate_trade_journal_table(journal_rows, prices, ticker_type_map, calc_pnl):
-    """RENDER-ONLY. Builds one HTML <table> for the Trade Journal, mirroring
-    generate_holdings_table()'s construction (single <table>/<thead>/<tbody>,
-    one scroll container) so header + rows scroll together on mobile and the
-    dark styling matches the Holdings table.
-
-    Pure function: takes data in, returns an HTML string. Does not call
-    save_portfolio(), does not write to portfolio.json or the Google Sheet,
-    does not assign to portfolio["trades"]/["holdings"], and does not mutate
-    journal_rows/prices/ticker_type_map or any other argument — only reads
-    from them. `calc_pnl` is the caller's existing P&L calculator, passed in
-    and invoked as-is; its logic is not duplicated or altered here.
-    """
-    TH = ("padding:14px 12px;text-align:right;color:#f7931a;"
-          "font-family:'Inter',sans-serif;font-size:11px;font-weight:600;"
-          "text-transform:uppercase;letter-spacing:1.5px;white-space:nowrap;")
-    TH_LEFT = TH.replace("text-align:right;", "text-align:left;")
-    TD = "padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#e0e0e0;"
-    TD_LEFT = "padding:12px;text-align:left;border-bottom:1px solid #1e1e1e;color:#e0e0e0;"
-
-    DOT_COLOR = {"stock": "#4a9eff", "etf": "#ffd700", "crypto": "#f7931a", "cash": "#00d4aa"}
-    STRATEGY_COLOR = {
-        "dca":         "#4a9eff",
-        "rebalance":   "#f7931a",
-        "momentum":    "#ab47bc",
-        "fundamental": "#00d4aa",
-        "other":       "#888888",
-    }
-
-    html = (
-        "<style>"
-        "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=IBM+Plex+Mono:wght@400;600;700&display=swap');"
-        ".trade-journal-row:hover td { background: #1a1a1a !important; }"
-        "@media (max-width: 768px) {"
-        "  .trade-journal-table { overflow-x: auto !important; -webkit-overflow-scrolling: touch !important; }"
-        "  .trade-journal-table table { min-width: 820px !important; }"
-        "  .trade-journal-table td, .trade-journal-table th { padding: 8px 6px !important; font-size: 11px !important; }"
-        "}"
-        "</style>"
-        '<div class="trade-journal-table" style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;">'
-        '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:12px;">'
-        "<thead>"
-        '<tr style="background:linear-gradient(135deg,#1a1a1a,#222);border-bottom:2px solid #f7931a;">'
-        f'<th style="{TH_LEFT}">Date</th>'
-        f'<th style="{TH_LEFT}">Ticker</th>'
-        f'<th style="{TH_LEFT}">Action</th>'
-        f'<th style="{TH}">Qty</th>'
-        f'<th style="{TH}">Price (USD)</th>'
-        f'<th style="{TH}">Total (USD)</th>'
-        f'<th style="{TH}">P&amp;L (USD)</th>'
-        f'<th style="{TH_LEFT}">Strategy</th>'
-        f'<th style="{TH_LEFT}">Funding</th>'
-        "</tr></thead><tbody>"
-    )
-
-    for row_index, t in enumerate(journal_rows):
-        row_bg = "#111111" if row_index % 2 == 0 else "#161616"
-
-        tkr = t.get("ticker", "")
-        dc  = DOT_COLOR.get(ticker_type_map.get(tkr, ""), "#888888")
-        dot = (f'<span style="display:inline-block;width:7px;height:7px;border-radius:50%;'
-               f'background:{dc};margin-right:8px;vertical-align:middle;"></span>')
-
-        if t["action"] == "BUY":
-            action_html = ('<span style="background:rgba(0,212,170,0.18);color:#00d4aa;'
-                            'border:1px solid rgba(0,212,170,0.4);padding:2px 8px;'
-                            'border-radius:4px;font-weight:700;">BUY</span>')
-        else:
-            action_html = ('<span style="background:rgba(255,107,53,0.18);color:#ff6b35;'
-                            'border:1px solid rgba(255,107,53,0.4);padding:2px 8px;'
-                            'border-radius:4px;font-weight:700;">SELL</span>')
-
-        strat = t.get("strategy", "other")
-        strat_color = STRATEGY_COLOR.get(strat, "#888888")
-        strat_html = f'<span style="color:{strat_color};">{strat}</span>'
-
-        funding = t.get("funding", "cash") or "cash"
-        funding_html = (
-            '<span style="color:#00d4aa;">💰 cash</span>' if funding == "cash"
-            else '<span style="color:#ab47bc;">🌐 external</span>'
-        )
-
-        # P&L two-line cell — same treatment as the Holdings table: amount
-        # on top, percentage below, both in the same sign color. calc_pnl
-        # is only ever called (read), never redefined.
-        pnl_usd, pnl_pct = calc_pnl(t, prices)
-        if pnl_usd is None:
-            pnl_cell = '<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#555555;">—</td>'
-        else:
-            pnl_color = mask_color("#00d4aa" if pnl_usd >= 0 else "#ff6b35")
-            pnl_sign  = "+" if pnl_usd >= 0 else "-"
-            _amt_str  = f"{pnl_sign}${abs(pnl_usd):,.2f}"
-            pnl_lines = f'<div style="color:{pnl_color};font-weight:600;font-size:13px;">{mask(_amt_str)}</div>'
-            if pnl_pct is not None:
-                _pct_str = f"({pnl_sign}{abs(pnl_pct):.1f}%)"
-                pnl_lines += f'<div style="color:{pnl_color};font-size:11px;opacity:0.8;">{mask(_pct_str)}</div>'
-            pnl_cell = f'<td style="position:static;padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;">{pnl_lines}</td>'
-
-        _qty_text   = mask(f'{t["qty"]:.4f}')
-        _total_text = mask(f'${t["total_usd"]:,.2f}')
-
-        html += (
-            f'<tr class="trade-journal-row" style="background:{row_bg};transition:background 0.15s ease;">'
-            f'<td style="{TD_LEFT}">{t["date"]}</td>'
-            f'<td style="padding:12px;text-align:left;border-bottom:1px solid #1e1e1e;font-weight:700;font-size:13px;color:#ffffff;">{dot}{t["ticker"]}</td>'
-            f'<td style="{TD_LEFT}">{action_html}</td>'
-            f'<td style="{TD}">{_qty_text}</td>'
-            f'<td style="{TD}">${t["price_usd"]:,.4f}</td>'
-            f'<td style="{TD}">{_total_text}</td>'
-            + pnl_cell +
-            f'<td style="{TD_LEFT}">{strat_html}</td>'
-            f'<td style="{TD_LEFT}">{funding_html}</td>'
-            f'</tr>'
-        )
-
-    html += "</tbody></table></div>"
-    return html
-
-
 def make_trade_record(ticker, action, qty, price_usd, date, strategy,
                        notes="", emotion="neutral", fees_usd=0.0, realized_pnl=None,
                        funding="cash"):
@@ -4526,23 +4407,6 @@ def main():
                 f'</tr></tbody></table></div>'
             )
 
-        # ── Unified dark HTML table (matches Holdings, fixes mobile scroll) ──
-        # RENDER-ONLY, purely additive: reads journal_rows/prices/df, calls
-        # no storage write of any kind. Does not touch, replace, or move the
-        # existing per-row block / delete button below — that block is left
-        # completely unchanged and still renders under this new table.
-        _tj_ticker_type_map = dict(zip(df["ticker"], df["type"]))
-        _tj_table_html = generate_trade_journal_table(
-            journal_rows, prices, _tj_ticker_type_map, _trade_pnl
-        )
-        _tj_table_height = 52 + (len(journal_rows) * 57)
-        components.html(_tj_table_html, height=_tj_table_height, scrolling=False)
-        st.markdown(
-            '<style>iframe{display:block;}</style>'
-            '<div style="margin-top:-2rem;"></div>',
-            unsafe_allow_html=True,
-        )
-
         c_head, c_spacer = st.columns([18, 1])
         with c_head:
             st.markdown(header_html, unsafe_allow_html=True)
@@ -4599,14 +4463,10 @@ def main():
                 continue  # current_price unavailable, or price_usd 0/missing
             _unrealized_pnls.append(_pnl_usd)
 
-        # Style-only (dark theme) change — the two lines below are still
-        # produced by the unmodified _summary_line() / _realized_pnls /
-        # _unrealized_pnls computed above; only the wrapping <div>'s CSS
-        # values changed (background/border/margin), nothing is recalculated.
         st.markdown(
-            '<div style="text-align:right; padding:10px 12px; margin-top:8px; '
+            '<div style="text-align:right; padding:10px 12px; margin-top:-1px; '
             'font-family:\'IBM Plex Mono\',monospace; font-size:12px; color:#888; '
-            'background:#161616; border:1px solid #2a2a2a; border-radius:8px; line-height:2;">'
+            'border:1px solid #e0e0e0; border-top:none; line-height:2;">'
             + _summary_line("Total realized P&amp;L (SELL)", _realized_pnls) + '<br>'
             + _summary_line("Total unrealized P&amp;L (BUY)", _unrealized_pnls) +
             '</div>',
