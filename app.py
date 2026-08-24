@@ -2277,34 +2277,24 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
         "other":       "#888888",
     }
 
-    TH = ("padding:8px 10px; border:1px solid #e0e0e0; font-size:11px; "
+    # Padding matches Holdings' TD/TH (12px) instead of the old cramped 8px —
+    # and no table-layout:fixed/colgroup: that fixed-width scheme existed only
+    # so separate per-row mini-tables would still line up as columns. With one
+    # real <table> now, auto layout (same as Holdings) lets columns size to
+    # their content instead of stretching thin across the full page width.
+    TH = ("padding:12px; border:1px solid #e0e0e0; font-size:11px; "
           "font-family:'IBM Plex Mono',monospace; background:#f5f5f5; "
           "color:#1a1a1a; font-weight:600; white-space:nowrap;")
-
-    COLGROUP = (
-        '<colgroup>'
-        '<col style="width:120px">'   # Date
-        '<col style="width:100px">'   # Ticker
-        '<col style="width:90px">'    # Action
-        '<col style="width:100px">'   # Qty
-        '<col style="width:130px">'   # Price (USD)
-        '<col style="width:130px">'   # Total (USD)
-        '<col style="width:150px">'   # P&L (USD)
-        '<col style="width:120px">'   # Strategy
-        '<col style="width:110px">'   # Funding
-        '</colgroup>'
-    )
 
     html = (
         "<style>"
         "@media (max-width: 768px) {"
         "  .tj-table-wrap { overflow-x: auto !important; -webkit-overflow-scrolling: touch !important; }"
-        "  .tj-table-wrap table { min-width: 1050px !important; }"
+        "  .tj-table-wrap table { min-width: 1100px !important; }"
         "}"
         "</style>"
         '<div class="tj-table-wrap" style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;">'
-        '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:12px;table-layout:fixed;">'
-        + COLGROUP +
+        '<table style="width:100%;border-collapse:collapse;font-family:\'IBM Plex Mono\',monospace;font-size:13px;">'
         '<thead><tr>'
         f'<th style="{TH} text-align:left;">Date</th>'
         f'<th style="{TH} text-align:left;">Ticker</th>'
@@ -2320,7 +2310,7 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
 
     for idx, t in enumerate(journal_rows):
         row_bg = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
-        TD = (f"padding:8px 10px; border:1px solid #e0e0e0; font-size:12px; "
+        TD = (f"padding:12px; border:1px solid #e0e0e0; font-size:13px; "
               f"font-family:'IBM Plex Mono',monospace; background:{row_bg}; color:#1a1a1a;")
 
         if t["action"] == "BUY":
@@ -4445,12 +4435,12 @@ def main():
         )
 
         # ── Delete button — same widget, same key, same click handler as
-        # before, untouched. Only the label next to it changed: it used to
-        # sit beside a full duplicate mini-table (_row_html); now that the
-        # single table above already shows that row, it sits beside a short
-        # "which trade is this" caption instead. Nothing else here changed.
+        # before, untouched. Only the layout around it changed: label +
+        # button are now grouped tightly on the left (narrow columns +
+        # a trailing spacer) instead of stretched across the full page
+        # width, which was leaving a huge visual gap between them.
         for idx, t in enumerate(journal_rows):
-            c_row, c_del = st.columns([18, 1])
+            c_row, c_del, c_pad = st.columns([4, 1, 15])
             with c_row:
                 _del_row_amt = mask(f"${t['total_usd']:,.2f}")
                 st.caption(f"{t['date']} · {t['ticker']} · {t['action']} · {_del_row_amt}")
