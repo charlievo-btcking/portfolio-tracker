@@ -956,16 +956,28 @@ def waterfall_pnl_chart(df):
         for v, p in zip(df_plot["gain_usd"], df_plot["gain_pct"])
     ])
 
+    # Per-bar text position: forcing "inside" for every bar fixed the
+    # mobile overlap (a long negative bar's "outside" label used to get
+    # pushed past its tip, into the y-axis ticker names) — but a genuinely
+    # SHORT bar (e.g. GOOGL's +$37) is too narrow to fit text inside it, so
+    # Plotly's forced "inside" was hiding it outright ("mất số liệu"). A
+    # short bar sits close to $0, far from the axis edge either way, so
+    # "outside" is safe there — only LONG bars (whose tip approaches the
+    # axis edge) need to stay "inside". Threshold: 12% of the largest |P&L|.
+    _max_abs = max((abs(v) for v in df_plot["gain_usd"]), default=1) or 1
+    text_positions, text_colors = [], []
+    for v in df_plot["gain_usd"]:
+        if abs(v) >= _max_abs * 0.12:
+            text_positions.append("inside")
+            text_colors.append("#ffffff")
+        else:
+            text_positions.append("outside")
+            text_colors.append(mask_color("#00a37a" if v >= 0 else "#c2410c"))
+
     fig = go.Figure()
 
     _bar_hover = {"hoverinfo": "skip"} if _priv else {"hovertemplate": "<b>%{y}</b><br>P&L: %{text}<extra></extra>"}
 
-    # Labels forced INSIDE each bar (was "outside") — on a narrow phone
-    # screen, "outside" text for a negative bar gets pushed further left,
-    # past the bar's tip, straight into the y-axis ticker names (that's
-    # what was overlapping "PENGU"/"ETHA"/etc.). Inside text always stays
-    # between 0 and the bar's own tip, so it can never reach the y-axis no
-    # matter how narrow the plot gets. White reads on both bar colors.
     fig.add_trace(go.Bar(
         y=df_plot["name"],
         x=df_plot["gain_usd"],
@@ -973,9 +985,10 @@ def waterfall_pnl_chart(df):
         name="P&L (USD)",
         marker=dict(color=bar_colors, opacity=0.9, line=dict(width=0)),
         text=labels,
-        textposition="inside",
+        textposition=text_positions,
         insidetextanchor="end",
-        textfont=dict(size=9, family="IBM Plex Mono", color="#ffffff"),
+        textfont=dict(size=9, family="IBM Plex Mono", color=text_colors),
+        cliponaxis=False,
         **_bar_hover,
     ))
 
