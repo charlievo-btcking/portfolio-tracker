@@ -1315,6 +1315,114 @@ def risk_position_sizing_chart(df):
     return fig
 
 
+def cost_vs_value_chart(df):
+    """Dumbbell chart: for each holding, a line from its initial Cost to
+    its current Value on the same USD axis — sloping right/up (green) =
+    gain, left/down (orange) = loss. One row per asset, so cost and value
+    are compared directly in a single chart rather than two separate pies.
+    Cash excluded (its cost always equals its value, nothing to compare)."""
+    _priv = is_privacy_on()
+    df_plot = df[(df["type"] != "cash") & (df["qty"] > 0)].copy()
+    if df_plot.empty:
+        return None
+    # Ascending so the largest position ends up at the TOP — Plotly draws
+    # the first y-category at the bottom of a category axis.
+    df_plot = df_plot.sort_values("value_usd", ascending=True).reset_index(drop=True)
+
+    names  = df_plot["name"].tolist()
+    costs  = df_plot["cost_usd"].tolist()
+    values = df_plot["value_usd"].tolist()
+    gains  = df_plot["gain_usd"].tolist()
+
+    fig = go.Figure()
+
+    # Connecting lines — one NaN-separated trace instead of N separate
+    # traces, one segment per asset.
+    line_x, line_y = [], []
+    for c, v, name in zip(costs, values, names):
+        line_x += [c, v, None]
+        line_y += [name, name, None]
+    fig.add_trace(go.Scatter(
+        x=line_x, y=line_y,
+        mode="lines",
+        line=dict(color="#cccccc", width=2),
+        hoverinfo="skip",
+        showlegend=False,
+    ))
+
+    # Cost markers — hollow, neutral (cost isn't a gain/loss signal itself)
+    _cost_hover = (
+        {"hoverinfo": "skip"} if _priv
+        else {"hovertemplate": "<b>%{y}</b><br>Cost: $%{x:,.0f}<extra></extra>"}
+    )
+    fig.add_trace(go.Scatter(
+        x=costs, y=names,
+        mode="markers",
+        name="Cost",
+        marker=dict(size=11, color="#ffffff", line=dict(width=2, color="#999999")),
+        **_cost_hover,
+    ))
+
+    # Value markers — filled, colored green/orange by gain/loss
+    marker_colors = [mask_color("#00d4aa" if g >= 0 else "#ff6b35") for g in gains]
+    _value_hover = (
+        {"hoverinfo": "skip"} if _priv
+        else {"hovertemplate": "<b>%{y}</b><br>Value: $%{x:,.0f}<extra></extra>"}
+    )
+    fig.add_trace(go.Scatter(
+        x=values, y=names,
+        mode="markers",
+        name="Value",
+        marker=dict(size=13, color=marker_colors, line=dict(width=1, color="#ffffff")),
+        **_value_hover,
+    ))
+
+    # $ delta label at the value end of each line — skipped entirely (not
+    # blanked) under privacy mode, matching how every other chart in this
+    # app avoids Plotly's add_annotation "new text" placeholder bug.
+    if not _priv:
+        for name, v, g in zip(names, values, gains):
+            sign = "+" if g >= 0 else "-"
+            color = "#00d4aa" if g >= 0 else "#ff6b35"
+            fig.add_annotation(
+                x=v, y=name, xref="x", yref="y",
+                text=f"{sign}${abs(g):,.0f}",
+                showarrow=False,
+                font=dict(size=10, family="IBM Plex Mono", color=color),
+                xanchor="left" if g >= 0 else "right",
+                xshift=10 if g >= 0 else -10,
+            )
+
+    fig.update_layout(
+        title=dict(
+            text=("Cost vs Value  "
+                  "<span style='font-size:11px;color:#888;'>○ cost → ● value, per asset</span>"),
+            font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
+        ),
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#fafafa",
+        font=dict(family="IBM Plex Mono", color="#555555", size=11),
+        margin=dict(t=60, b=40, l=90, r=90),
+        height=max(380, len(df_plot) * 42 + 100),
+        xaxis=dict(
+            title="USD",
+            gridcolor="#eeeeee", color="#888888",
+            tickprefix="$", tickformat=",.0f",
+            showticklabels=not _priv,
+        ),
+        yaxis=dict(
+            gridcolor="#eeeeee", color="#888888",
+            showticklabels=not _priv,
+        ),
+        showlegend=True,
+        legend=dict(
+            font=dict(size=10, color="#555555", family="IBM Plex Mono"),
+            orientation="h", y=-0.12, x=0,
+        ),
+    )
+    return fig
+
+
 def portfolio_heatmap(df):
     """Treemap heatmap: size = value_usd, color = gain_pct."""
     _priv = is_privacy_on()
@@ -4629,13 +4737,21 @@ def main():
         except Exception as e:
             st.caption(f"Waterfall error: {e}")
 
-    # Row 4: Risk Position Sizing (alone — odd chart count now that the pie
-    # row grew from 1 to 2 charts)
-    try:
-        st.plotly_chart(risk_position_sizing_chart(df),
-                        use_container_width=True, key="alloc_risk_pos_v1")
-    except Exception as e:
-        st.caption(f"Risk position chart error: {e}")
+    # Row 4: Cost vs Value (dumbbell) + Risk Position Sizing
+    ch7, ch8 = st.columns(2)
+    with ch7:
+        try:
+            _cv_fig = cost_vs_value_chart(df)
+            if _cv_fig:
+                st.plotly_chart(_cv_fig, use_container_width=True, key="alloc_cost_value_v1")
+        except Exception as e:
+            st.caption(f"Cost vs Value error: {e}")
+    with ch8:
+        try:
+            st.plotly_chart(risk_position_sizing_chart(df),
+                            use_container_width=True, key="alloc_risk_pos_v1")
+        except Exception as e:
+            st.caption(f"Risk position chart error: {e}")
 
     # ── PnL History ──
     st.markdown('<div class="section-title">📈 PnL History (30 Days)</div>',
