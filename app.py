@@ -938,60 +938,93 @@ def build_holdings_df(holdings, prices, usdcad):
     return df, total_usd
 
 # ─── Charts ───────────────────────────────────────────────────────────────────
-def pie_chart(df, basis="value"):
-    """basis: "value" (current market value_usd, default) or "cost"
-    (initial cost basis, cost_usd = qty * acb_usd — what was actually paid)."""
+def pie_chart(df):
+    """Nested donut: OUTER ring = allocation by current market Value,
+    INNER ring = allocation by initial Cost (qty * acb_usd — what was
+    actually paid). Both shown at once, same fixed asset order + same
+    color per asset in both rings, so a slice growing/shrinking between
+    the two rings reads as that asset's gain/loss. Slice *angles* between
+    rings won't line up radially (the two rings have different total
+    proportions) — color is what ties a given asset across both rings;
+    hover and the legend both name it directly."""
     _priv = is_privacy_on()
-    _col = "value_usd" if basis == "value" else "cost_usd"
-    _basis_label = "Value" if basis == "value" else "Cost"
-    df_sorted = df.sort_values(_col, ascending=False).reset_index(drop=True)
-    total = df_sorted[_col].sum()
+    df_sorted = df.sort_values("value_usd", ascending=False).reset_index(drop=True)
+    total_value = df_sorted["value_usd"].sum()
+    total_cost  = df_sorted["cost_usd"].sum()
 
     colors = [
         "#f7931a", "#00d4aa", "#4a9eff", "#ffd700", "#ab47bc",
         "#ff6b35", "#26c6da", "#66bb6a", "#ef5350", "#78909c", "#ff8a65",
     ]
+    slice_colors = [colors[i % len(colors)] for i in range(len(df_sorted))]
 
-    text_labels = []
-    for _, row in df_sorted.iterrows():
-        pct = row[_col] / total * 100 if total > 0 else 0
-        if _priv or pct < 1.0:
-            text_labels.append("")
-        else:
-            text_labels.append(f"{row['name']}<br>{pct:.1f}%")
+    def _pct_labels(col, total):
+        out = []
+        for _, row in df_sorted.iterrows():
+            pct = row[col] / total * 100 if total > 0 else 0
+            out.append("" if (_priv or pct < 3.0) else f"{pct:.0f}%")
+        return out
 
     fig = go.Figure()
 
-    _pie_hover = (
+    # Outer ring — current Value. sort=False keeps MY order (not Plotly's
+    # own by-value resort) so the inner ring can reuse the identical
+    # sequence — that's what keeps a given asset the same color/position
+    # in the legend across both rings.
+    _hover_outer = (
         {"hoverinfo": "skip"} if _priv
-        else {"hovertemplate": f"<b>%{{label}}</b><br>{_basis_label}: $%{{value:,.0f}}<br>%{{percent}}<extra></extra>"}
+        else {"hovertemplate": "<b>%{label}</b><br>Value: $%{value:,.0f}<br>%{percent}<extra></extra>"}
     )
-
     fig.add_trace(go.Pie(
         labels=df_sorted["name"],
-        values=df_sorted[_col],
-        text=text_labels,
+        values=df_sorted["value_usd"],
+        text=_pct_labels("value_usd", total_value),
         textinfo="none" if _priv else "text",
-        textposition="outside",
-        hole=0.65,
-        marker=dict(
-            colors=colors[:len(df_sorted)],
-            line=dict(color="#ffffff", width=3)
-        ),
-        pull=[0.03 if i == 0 else 0 for i in range(len(df_sorted))],
+        textposition="inside",
+        insidetextorientation="radial",
+        hole=0.68,
+        domain=dict(x=[0, 1], y=[0, 1]),
+        marker=dict(colors=slice_colors, line=dict(color="#ffffff", width=2)),
         rotation=90,
-        textfont=dict(family="IBM Plex Mono", size=11, color="#333333"),
-        **_pie_hover,
+        sort=False,
+        textfont=dict(family="IBM Plex Mono", size=10, color="#ffffff"),
+        legendgroup="assets",
+        **_hover_outer,
+    ))
+
+    # Inner ring — initial Cost. Domain shrunk to exactly the outer ring's
+    # hole radius (0.68) so the two rings sit flush with no gap/overlap;
+    # its own hole (0.55, relative to ITS OWN radius) leaves room in the
+    # very center for the two total annotations below.
+    _hover_inner = (
+        {"hoverinfo": "skip"} if _priv
+        else {"hovertemplate": "<b>%{label}</b><br>Cost: $%{value:,.0f}<br>%{percent}<extra></extra>"}
+    )
+    _s = 0.68
+    _d0, _d1 = (1 - _s) / 2, (1 + _s) / 2
+    fig.add_trace(go.Pie(
+        labels=df_sorted["name"],
+        values=df_sorted["cost_usd"],
+        textinfo="none",
+        hole=0.55,
+        domain=dict(x=[_d0, _d1], y=[_d0, _d1]),
+        marker=dict(colors=slice_colors, line=dict(color="#ffffff", width=1.5)),
+        rotation=90,
+        sort=False,
+        showlegend=False,
+        legendgroup="assets",
+        **_hover_inner,
     ))
 
     fig.update_traces(automargin=True)
 
-    _center_value = "••••" if _priv else f"${total:,.0f}"
+    _center_value = "••••" if _priv else f"${total_value:,.0f}"
+    _center_cost  = "••••" if _priv else f"${total_cost:,.0f}"
 
     fig.update_layout(
         title=dict(
-            text=(f"Portfolio Allocation  "
-                  f"<span style='font-size:11px;color:#888;'>by {_basis_label}</span>"),
+            text=("Portfolio Allocation  "
+                  "<span style='font-size:11px;color:#888;'>outer = Value · inner = Cost</span>"),
             font=dict(color="#f7931a", size=13, family="IBM Plex Mono"),
             x=0,
             xanchor="left",
@@ -1000,20 +1033,37 @@ def pie_chart(df, basis="value"):
         paper_bgcolor="#ffffff",
         plot_bgcolor="#ffffff",
         font=dict(family="IBM Plex Mono", color="#333333"),
-        margin=dict(t=60, b=80, l=120, r=120),
-        height=480,
-        showlegend=False,
+        margin=dict(t=60, b=40, l=40, r=40),
+        height=520,
+        showlegend=True,
+        legend=dict(
+            font=dict(size=10, color="#555555", family="IBM Plex Mono"),
+            orientation="h",
+            y=-0.08, x=0.5, xanchor="center",
+        ),
         annotations=[
             dict(
                 text=f"<b>{_center_value}</b>",
-                x=0.5, y=0.55,
-                font=dict(size=18, color="#1a1a1a", family="IBM Plex Mono"),
+                x=0.5, y=0.57,
+                font=dict(size=15, color="#1a1a1a", family="IBM Plex Mono"),
                 showarrow=False,
             ),
             dict(
-                text="PORTFOLIO",
-                x=0.5, y=0.42,
-                font=dict(size=10, color="#999999", family="IBM Plex Mono"),
+                text="VALUE",
+                x=0.5, y=0.505,
+                font=dict(size=8, color="#999999", family="IBM Plex Mono"),
+                showarrow=False,
+            ),
+            dict(
+                text=f"<b>{_center_cost}</b>",
+                x=0.5, y=0.44,
+                font=dict(size=12, color="#666666", family="IBM Plex Mono"),
+                showarrow=False,
+            ),
+            dict(
+                text="COST",
+                x=0.5, y=0.385,
+                font=dict(size=8, color="#999999", family="IBM Plex Mono"),
                 showarrow=False,
             ),
         ],
@@ -4576,15 +4626,8 @@ def main():
     # (see is_privacy_on() branches inside pie_chart, risk_reward_chart, etc.)
     ch1, ch2 = st.columns(2)
     with ch1:
-        # Toggle instead of two separate pies — Streamlit's own widget state
-        # (key="pie_basis_radio") persists the choice across reruns.
-        _pie_basis_label = st.radio(
-            "Pie chart basis", ["Value", "Cost"],
-            horizontal=True, key="pie_basis_radio", label_visibility="collapsed",
-        )
-        _pie_basis = "value" if _pie_basis_label == "Value" else "cost"
         try:
-            st.plotly_chart(pie_chart(df, basis=_pie_basis), use_container_width=True,
+            st.plotly_chart(pie_chart(df), use_container_width=True,
                             key="alloc_pie_v2")
         except Exception as e:
             st.caption(f"Chart unavailable: {e}")
