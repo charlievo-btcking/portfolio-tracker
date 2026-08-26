@@ -3418,12 +3418,14 @@ def fetch_crypto_global() -> dict:
         result["fng_label"] = entry["value_classification"]
     except Exception:
         pass
-    # CoinGecko global - retry up to 3 times
-    for attempt in range(3):
+    # CoinGecko global - retry up to 2 times (was 3x15s timeout + 2s sleep
+    # each = ~51s worst case just for this loop, on top of the Fear&Greed
+    # call above — too close to the page's 60s auto-refresh window).
+    for attempt in range(2):
         try:
             g = requests.get(
                 "https://api.coingecko.com/api/v3/global",
-                timeout=15,
+                timeout=10,
                 headers={"accept": "application/json"},
             ).json()["data"]
             result["btc_dom"]     = g["market_cap_percentage"].get("btc")
@@ -3594,15 +3596,20 @@ def fetch_all_ath() -> dict:
     except Exception:
         pass
 
-    # Attempt 2: per-coin with delays
+    # Attempt 2: per-coin with delays.
+    # Tightened from 3 attempts / 15s timeout / 5-10-15s backoff (a ~78s
+    # worst case PER COIN, ~5 minutes for all 4 — way past the page's 60s
+    # auto-refresh, which reloads the browser mid-fetch and can leave this
+    # section perpetually half-loaded) down to a budget that stays under
+    # the refresh window even if every request stalls or gets rate-limited.
     all_entries = list(HEALTH_MONITOR_MAP.values())
     for entry in all_entries:
         cg_id = entry["coingecko_id"]
         if result.get(cg_id) is not None:
             continue  # already have from batch
 
-        time.sleep(3)
-        for attempt in range(3):
+        time.sleep(1)
+        for attempt in range(2):
             try:
                 resp = requests.get(
                     f"https://api.coingecko.com/api/v3/coins/{cg_id}",
@@ -3614,7 +3621,7 @@ def fetch_all_ath() -> dict:
                         "developer_data": "false",
                     },
                     headers={"accept": "application/json"},
-                    timeout=15,
+                    timeout=8,
                 )
                 if resp.status_code == 200:
                     md = resp.json().get("market_data", {})
@@ -3625,11 +3632,11 @@ def fetch_all_ath() -> dict:
                         result[cg_id] = ath_val
                     break
                 elif resp.status_code == 429:
-                    time.sleep(5 * (attempt + 1))  # 5s, 10s, 15s
+                    time.sleep(2)
                 else:
                     break
             except Exception:
-                time.sleep(2)
+                time.sleep(1)
                 continue
 
         result.setdefault(cg_id, None)
@@ -3743,6 +3750,11 @@ def fetch_all_30d_vols() -> dict:
     }
     results = {}
     for symbol, yf_ticker in TICKER_MAP.items():
+        # Small gap between the 12 back-to-back yfinance calls — this
+        # function is cached for an hour so it runs rarely, but hammering
+        # yfinance with zero delay risks it starting to rate-limit/empty-
+        # respond partway through the loop.
+        time.sleep(0.3)
         try:
             data = yf.download(yf_ticker, period="60d", interval="1d",
                                progress=False, auto_adjust=True)
@@ -4629,7 +4641,17 @@ def main():
     )
     if all_fund_tickers:
         with st.spinner("Loading fundamentals..."):
-            cache_bust = datetime.now().strftime("%Y-%m-%d-%H-%M")
+            # BUG FIX: this key included minutes ("-%H-%M"), so it changed
+            # every single minute — with the page's 60s auto-refresh, that
+            # meant fetch_stock_fundamentals() NEVER actually hit its own
+            # @st.cache_data(ttl=3600) cache; every refresh re-ran a fresh
+            # yfinance .info/.fast_info/.quarterly_financials call for every
+            # ticker, which is exactly the kind of rapid repeated hammering
+            # that gets yfinance rate-limited/empty-responses — the most
+            # likely cause of the table sometimes failing to load. Hour
+            # granularity (matching both the 1-hour ttl and the "cache_hour"
+            # param name) still busts the cache once an hour, on purpose.
+            cache_bust = datetime.now().strftime("%Y-%m-%d-%H")
             fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
         # Height scales with the actual row count so it never clips when
         # tickers are added/removed later. Every row now carries at least
