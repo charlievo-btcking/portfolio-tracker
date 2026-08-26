@@ -3403,6 +3403,19 @@ HEALTH_MONITOR_MAP = {
     "LINK": {"display": "LINK", "coingecko_id": "chainlink", "binance_symbol": "LINKUSDT", "sosovalue_index": "us-link-spot", "flow_scale": 1},
 }
 
+# "Last known good" fallback for the Crypto Health Monitor's flakier fetches
+# (CoinGecko /global, per-coin ATH). MODULE-LEVEL globals, not
+# st.session_state: the page's 60s auto-refresh is a real
+# <meta http-equiv="refresh"> full browser reload, not a soft Streamlit
+# rerun — that starts a brand-new session every time, so session_state
+# would never actually carry a value across refreshes. A module-level dict
+# lives in the running server process instead, so it survives across every
+# session/reload for as long as the app process stays up. Never written to
+# portfolio.json/the Google Sheet, and never influences any calculation —
+# purely a display fallback for when a fetch comes back empty.
+_LAST_GOOD_CRYPTO_GLOBAL = {}
+_LAST_GOOD_ATH = {}
+
 
 @st.cache_data(ttl=300)
 def fetch_crypto_global() -> dict:
@@ -4713,20 +4726,19 @@ def main():
             # swing fast minute to minute, so falling back to the last
             # successfully-fetched value (instead of showing N/A / "—") is
             # a much better experience than blanking out on a transient
-            # hiccup. Session-only — never written to portfolio.json/Sheet.
-            _last_good_global = st.session_state.get("_last_good_crypto_global", {})
+            # hiccup. Module-level globals (see _LAST_GOOD_CRYPTO_GLOBAL /
+            # _LAST_GOOD_ATH definitions) — st.session_state does NOT
+            # survive the page's meta-refresh (a real full reload, new
+            # session every time), so it never actually held onto a value.
             for _k, _v in global_data.items():
-                if _v is None and _k in _last_good_global:
-                    global_data[_k] = _last_good_global[_k]
-            _last_good_global.update({k: v for k, v in global_data.items() if v is not None})
-            st.session_state["_last_good_crypto_global"] = _last_good_global
+                if _v is None and _k in _LAST_GOOD_CRYPTO_GLOBAL:
+                    global_data[_k] = _LAST_GOOD_CRYPTO_GLOBAL[_k]
+            _LAST_GOOD_CRYPTO_GLOBAL.update({k: v for k, v in global_data.items() if v is not None})
 
-            _last_good_ath = st.session_state.get("_last_good_ath", {})
             for _k, _v in ath_data.items():
-                if _v is None and _k in _last_good_ath:
-                    ath_data[_k] = _last_good_ath[_k]
-            _last_good_ath.update({k: v for k, v in ath_data.items() if v is not None})
-            st.session_state["_last_good_ath"] = _last_good_ath
+                if _v is None and _k in _LAST_GOOD_ATH:
+                    ath_data[_k] = _LAST_GOOD_ATH[_k]
+            _LAST_GOOD_ATH.update({k: v for k, v in ath_data.items() if v is not None})
             coin_data    = fetch_crypto_health(
                 monitor_tickers,
                 json.dumps(ath_data, sort_keys=True),
