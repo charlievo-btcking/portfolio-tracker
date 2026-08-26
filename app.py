@@ -4707,6 +4707,26 @@ def main():
             ath_data     = fetch_all_ath()
             vol_data     = fetch_all_30d_vols()
             etf_flow_raw = fetch_etf_netflow()
+
+            # CoinGecko's /global and per-coin endpoints are occasionally
+            # flaky even with retries/timeouts tuned — these numbers don't
+            # swing fast minute to minute, so falling back to the last
+            # successfully-fetched value (instead of showing N/A / "—") is
+            # a much better experience than blanking out on a transient
+            # hiccup. Session-only — never written to portfolio.json/Sheet.
+            _last_good_global = st.session_state.get("_last_good_crypto_global", {})
+            for _k, _v in global_data.items():
+                if _v is None and _k in _last_good_global:
+                    global_data[_k] = _last_good_global[_k]
+            _last_good_global.update({k: v for k, v in global_data.items() if v is not None})
+            st.session_state["_last_good_crypto_global"] = _last_good_global
+
+            _last_good_ath = st.session_state.get("_last_good_ath", {})
+            for _k, _v in ath_data.items():
+                if _v is None and _k in _last_good_ath:
+                    ath_data[_k] = _last_good_ath[_k]
+            _last_good_ath.update({k: v for k, v in ath_data.items() if v is not None})
+            st.session_state["_last_good_ath"] = _last_good_ath
             coin_data    = fetch_crypto_health(
                 monitor_tickers,
                 json.dumps(ath_data, sort_keys=True),
