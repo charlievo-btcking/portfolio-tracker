@@ -3593,24 +3593,20 @@ def fetch_all_ath() -> dict:
             all_ids_list = [e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values()]
             if all(result.get(cg_id) is not None for cg_id in all_ids_list):
                 return result
-        elif resp.status_code == 429:
-            time.sleep(10)
+        # On 429 (or any other non-200), fall straight through to the
+        # per-coin fallback below — no point sleeping here first, that was
+        # 10s taken straight out of the fallback loop's own time budget.
     except Exception:
         pass
 
-    # Attempt 2: per-coin with delays.
-    # Previous version's 3 attempts x 15s timeout x 5-10-15s backoff gave a
-    # ~78s worst case PER COIN (~5 min for all 4) — way past the page's 60s
-    # auto-refresh. Cutting the per-request timeout to 8s to compensate was
-    # the wrong lever: CoinGecko's per-coin endpoint is genuinely a bit slow,
-    # so 8s started killing responses that would have succeeded with a
-    # couple more seconds (that caused the "From ATH: N/A" regression on
-    # ETH/SOL/LINK). Fixed properly with a SHARED time budget for this whole
-    # loop instead: each request keeps a generous 15s timeout, but once the
-    # loop has spent `_ath_deadline` total, remaining coins are skipped
-    # (same N/A they'd get from a timeout anyway) instead of letting the
-    # 4-coins-worth of retries multiply past the refresh window.
-    _ath_deadline = time.monotonic() + 35
+    # Attempt 2: per-coin, single try each (was up to 2 tries + a between-
+    # coin sleep — that ate the 35s shared budget after only 2 of the 4
+    # coins, which is why BTC/ETH came through but SOL/LINK stayed "—").
+    # One generously-timed-out (15s) attempt per coin, no retry, no extra
+    # sleep: a failed/rate-limited coin just falls through to None and the
+    # loop moves on immediately, so the budget stretches across all 4
+    # instead of being spent on retrying the first ones that struggle.
+    _ath_deadline = time.monotonic() + 45
     all_entries = list(HEALTH_MONITOR_MAP.values())
     for entry in all_entries:
         cg_id = entry["coingecko_id"]
@@ -3619,36 +3615,28 @@ def fetch_all_ath() -> dict:
         if time.monotonic() > _ath_deadline:
             break  # out of time budget — leave this and remaining coins as None below
 
-        time.sleep(1)
-        for attempt in range(2):
-            try:
-                resp = requests.get(
-                    f"https://api.coingecko.com/api/v3/coins/{cg_id}",
-                    params={
-                        "localization": "false",
-                        "tickers": "false",
-                        "market_data": "true",
-                        "community_data": "false",
-                        "developer_data": "false",
-                    },
-                    headers={"accept": "application/json"},
-                    timeout=15,
-                )
-                if resp.status_code == 200:
-                    md = resp.json().get("market_data", {})
-                    ath_val = md.get("ath_change_percentage", {})
-                    if isinstance(ath_val, dict):
-                        result[cg_id] = ath_val.get("usd")
-                    else:
-                        result[cg_id] = ath_val
-                    break
-                elif resp.status_code == 429:
-                    time.sleep(2)
+        try:
+            resp = requests.get(
+                f"https://api.coingecko.com/api/v3/coins/{cg_id}",
+                params={
+                    "localization": "false",
+                    "tickers": "false",
+                    "market_data": "true",
+                    "community_data": "false",
+                    "developer_data": "false",
+                },
+                headers={"accept": "application/json"},
+                timeout=15,
+            )
+            if resp.status_code == 200:
+                md = resp.json().get("market_data", {})
+                ath_val = md.get("ath_change_percentage", {})
+                if isinstance(ath_val, dict):
+                    result[cg_id] = ath_val.get("usd")
                 else:
-                    break
-            except Exception:
-                time.sleep(1)
-                continue
+                    result[cg_id] = ath_val
+        except Exception:
+            pass
 
     for entry in all_entries:
         result.setdefault(entry["coingecko_id"], None)
