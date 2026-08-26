@@ -3418,14 +3418,16 @@ def fetch_crypto_global() -> dict:
         result["fng_label"] = entry["value_classification"]
     except Exception:
         pass
-    # CoinGecko global - retry up to 2 times (was 3x15s timeout + 2s sleep
-    # each = ~51s worst case just for this loop, on top of the Fear&Greed
-    # call above — too close to the page's 60s auto-refresh window).
+    # CoinGecko global - retry up to 2 times. Timeout kept generous (15s —
+    # this endpoint is genuinely a bit slow) rather than cut short, since a
+    # too-tight timeout was killing responses that would have succeeded
+    # given a couple more seconds (that's what caused the N/A regression).
+    # Only the RETRY COUNT is trimmed (3→2) to bound the worst case.
     for attempt in range(2):
         try:
             g = requests.get(
                 "https://api.coingecko.com/api/v3/global",
-                timeout=10,
+                timeout=15,
                 headers={"accept": "application/json"},
             ).json()["data"]
             result["btc_dom"]     = g["market_cap_percentage"].get("btc")
@@ -3597,16 +3599,25 @@ def fetch_all_ath() -> dict:
         pass
 
     # Attempt 2: per-coin with delays.
-    # Tightened from 3 attempts / 15s timeout / 5-10-15s backoff (a ~78s
-    # worst case PER COIN, ~5 minutes for all 4 — way past the page's 60s
-    # auto-refresh, which reloads the browser mid-fetch and can leave this
-    # section perpetually half-loaded) down to a budget that stays under
-    # the refresh window even if every request stalls or gets rate-limited.
+    # Previous version's 3 attempts x 15s timeout x 5-10-15s backoff gave a
+    # ~78s worst case PER COIN (~5 min for all 4) — way past the page's 60s
+    # auto-refresh. Cutting the per-request timeout to 8s to compensate was
+    # the wrong lever: CoinGecko's per-coin endpoint is genuinely a bit slow,
+    # so 8s started killing responses that would have succeeded with a
+    # couple more seconds (that caused the "From ATH: N/A" regression on
+    # ETH/SOL/LINK). Fixed properly with a SHARED time budget for this whole
+    # loop instead: each request keeps a generous 15s timeout, but once the
+    # loop has spent `_ath_deadline` total, remaining coins are skipped
+    # (same N/A they'd get from a timeout anyway) instead of letting the
+    # 4-coins-worth of retries multiply past the refresh window.
+    _ath_deadline = time.monotonic() + 35
     all_entries = list(HEALTH_MONITOR_MAP.values())
     for entry in all_entries:
         cg_id = entry["coingecko_id"]
         if result.get(cg_id) is not None:
             continue  # already have from batch
+        if time.monotonic() > _ath_deadline:
+            break  # out of time budget — leave this and remaining coins as None below
 
         time.sleep(1)
         for attempt in range(2):
@@ -3621,7 +3632,7 @@ def fetch_all_ath() -> dict:
                         "developer_data": "false",
                     },
                     headers={"accept": "application/json"},
-                    timeout=8,
+                    timeout=15,
                 )
                 if resp.status_code == 200:
                     md = resp.json().get("market_data", {})
@@ -3639,7 +3650,8 @@ def fetch_all_ath() -> dict:
                 time.sleep(1)
                 continue
 
-        result.setdefault(cg_id, None)
+    for entry in all_entries:
+        result.setdefault(entry["coingecko_id"], None)
 
     return result
 
