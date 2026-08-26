@@ -3922,34 +3922,38 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         ls = d.get("ls_ratio")
 
         score = 0
+        # (weight, text) so the reason line can show the STRONGEST drivers
+        # first instead of whichever signal happened to be checked first —
+        # a score of +2 (e.g. "deep value") is a bigger deal than a +1
+        # ("alt season conditions") and should lead.
         reasons_bull = []
         reasons_bear = []
 
         # --- Macro context ---
         if fng_val is not None:
             if fng_val <= 20:
-                score += 2; reasons_bull.append("extreme fear = opportunity")
+                score += 2; reasons_bull.append((2, "extreme fear = opportunity"))
             elif fng_val <= 35:
-                score += 1; reasons_bull.append("fear zone")
+                score += 1; reasons_bull.append((1, "fear zone"))
             elif fng_val >= 80:
-                score -= 2; reasons_bear.append("extreme greed")
+                score -= 2; reasons_bear.append((2, "extreme greed"))
             elif fng_val >= 65:
-                score -= 1; reasons_bear.append("greed zone")
+                score -= 1; reasons_bear.append((1, "greed zone"))
 
         if btc_dom is not None:
             if btc_dom > 60:
-                score -= 1; reasons_bear.append("BTC dominance very high")
+                score -= 1; reasons_bear.append((1, "BTC dominance very high"))
             elif btc_dom < 45:
-                score += 1; reasons_bull.append("alt season conditions")
+                score += 1; reasons_bull.append((1, "alt season conditions"))
 
         # --- Mid-term: ATH drawdown ---
         if ath is not None:
             if ath < -70:
-                score += 2; reasons_bull.append(f"deep value {ath:.0f}% from ATH")
+                score += 2; reasons_bull.append((2, f"deep value {ath:.0f}% from ATH"))
             elif ath < -50:
-                score += 1; reasons_bull.append(f"{ath:.0f}% from ATH")
+                score += 1; reasons_bull.append((1, f"{ath:.0f}% from ATH"))
             elif ath > -15:
-                score -= 1; reasons_bear.append("near ATH — limited upside")
+                score -= 1; reasons_bear.append((1, "near ATH — limited upside"))
 
         # --- Mid-term: ETF Netflow ---
         # Strong/mild thresholds as multiples of flow_scale (100M / 20M were
@@ -3959,75 +3963,91 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
             _flow_strong = 1.0 * flow_scale
             _flow_mild   = 0.2 * flow_scale
             if etf_flow > _flow_strong:
-                score += 2; reasons_bull.append(f"strong ETF inflow +{etf_flow:.{flow_decimals}f}M")
+                score += 2; reasons_bull.append((2, f"strong ETF inflow +{etf_flow:.{flow_decimals}f}M"))
             elif etf_flow > _flow_mild:
-                score += 1; reasons_bull.append("ETF inflows positive")
+                score += 1; reasons_bull.append((1, "ETF inflows positive"))
             elif etf_flow < -_flow_strong:
-                score -= 2; reasons_bear.append(f"heavy ETF outflow {etf_flow:.{flow_decimals}f}M")
+                score -= 2; reasons_bear.append((2, f"heavy ETF outflow {etf_flow:.{flow_decimals}f}M"))
             elif etf_flow < -_flow_mild:
-                score -= 1; reasons_bear.append("ETF outflows")
+                score -= 1; reasons_bear.append((1, "ETF outflows"))
 
         # --- Short-term: Funding rate ---
         if fr is not None:
             if fr > 0.015:
-                score -= 2; reasons_bear.append(f"very high funding {fr:+.4f}%")
+                score -= 2; reasons_bear.append((2, f"very high funding {fr:+.4f}%"))
             elif fr > 0.008:
-                score -= 1; reasons_bear.append(f"elevated funding {fr:+.4f}%")
+                score -= 1; reasons_bear.append((1, f"elevated funding {fr:+.4f}%"))
             elif fr < -0.005:
-                score += 2; reasons_bull.append("shorts paying — contrarian buy")
+                score += 2; reasons_bull.append((2, "shorts paying — contrarian buy"))
             elif fr < -0.002:
-                score += 1; reasons_bull.append("negative funding")
+                score += 1; reasons_bull.append((1, "negative funding"))
 
         # --- Short-term: OI Change ---
         if oi_chg is not None:
             if oi_chg > 8:
-                score += 1; reasons_bull.append(f"OI rising +{oi_chg:.1f}%")
+                score += 1; reasons_bull.append((1, f"OI rising +{oi_chg:.1f}%"))
             elif oi_chg < -8:
-                score -= 1; reasons_bear.append(f"OI dropping {oi_chg:.1f}%")
+                score -= 1; reasons_bear.append((1, f"OI dropping {oi_chg:.1f}%"))
 
         # --- Short-term: Long/Short ratio ---
         if ls is not None:
             if ls > 3.0:
-                score -= 2; reasons_bear.append(f"extremely crowded longs {ls:.2f}")
+                score -= 2; reasons_bear.append((2, f"extremely crowded longs {ls:.2f}"))
             elif ls > 2.0:
-                score -= 1; reasons_bear.append(f"crowded longs {ls:.2f}")
+                score -= 1; reasons_bear.append((1, f"crowded longs {ls:.2f}"))
             elif ls < 0.6:
-                score += 2; reasons_bull.append(f"shorts dominant {ls:.2f}")
+                score += 2; reasons_bull.append((2, f"shorts dominant {ls:.2f}"))
             elif ls < 0.8:
-                score += 1; reasons_bull.append(f"short-heavy {ls:.2f}")
+                score += 1; reasons_bull.append((1, f"short-heavy {ls:.2f}"))
 
         # --- Volatility penalty ---
         if vol is not None and vol > 100:
-            score -= 1; reasons_bear.append(f"extreme vol {vol:.0f}%")
+            score -= 1; reasons_bear.append((1, f"extreme vol {vol:.0f}%"))
 
-        # ── Map score to action ──
+        # Strongest-first within each direction.
+        reasons_bull.sort(key=lambda r: -r[0])
+        reasons_bear.sort(key=lambda r: -r[0])
+        _bull_texts = [t for _, t in reasons_bull]
+        _bear_texts = [t for _, t in reasons_bear]
+
+        # ── Map score to action — reason line now shows up to the top 2
+        # drivers (was just the first signal found, which dropped every
+        # other contributing factor even when several agreed) joined by
+        # " · ". The balanced HOLD case shows one factor from EACH side
+        # instead of the content-free "balanced signals" placeholder, so
+        # it's clear what's actually pulling in both directions.
         if score >= 3:
             action = "ACCUMULATE"
             bg, fg = "#d4f5ee", "#007a5e"
-            reason = reasons_bull[0] if reasons_bull else "multiple bullish signals"
+            reason = " · ".join(_bull_texts[:2]) if _bull_texts else "multiple bullish signals"
         elif score >= 1:
             action = "HOLD +"
             bg, fg = "#e8f4ff", "#1a6bbf"
-            reason = reasons_bull[0] if reasons_bull else "conditions stable"
+            reason = " · ".join(_bull_texts[:2]) if _bull_texts else "conditions stable"
         elif score >= -1:
             action = "HOLD"
             bg, fg = "#e8f0ff", "#2255cc"
-            reason = "balanced signals"
+            if _bull_texts and _bear_texts:
+                reason = f"bull: {_bull_texts[0]} · bear: {_bear_texts[0]}"
+            elif _bull_texts or _bear_texts:
+                reason = " · ".join((_bull_texts + _bear_texts)[:2])
+            else:
+                reason = "no strong signals either way"
         elif score >= -3:
             action = "WATCH"
             bg, fg = "#fff8cc", "#8a6d00"
-            reason = reasons_bear[0] if reasons_bear else "caution advised"
+            reason = " · ".join(_bear_texts[:2]) if _bear_texts else "caution advised"
         else:
             action = "REDUCE"
             bg, fg = "#ffe0d4", "#cc3300"
-            reason = reasons_bear[0] if reasons_bear else "multiple bearish signals"
+            reason = " · ".join(_bear_texts[:2]) if _bear_texts else "multiple bearish signals"
 
         sig_html = (
             f'<span style="background:{bg};color:{fg};padding:3px 10px;'
             f'border-radius:4px;font-weight:700;font-size:11px;'
             f'white-space:nowrap;">{action}</span>'
             f'<div style="font-size:10px;color:#888888;margin-top:4px;'
-            f'max-width:140px;line-height:1.3;">{reason}</div>'
+            f'max-width:170px;line-height:1.3;">{reason}</div>'
         )
 
         html += (f'<tr>'
