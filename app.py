@@ -3486,8 +3486,15 @@ def fetch_crypto_global() -> dict:
                 _btc_pct  = (_mcap_pct.get("btc") or 0) / 100
                 _eth_pct  = (_mcap_pct.get("eth") or 0) / 100
                 result["total_2"] = _total_usd * (1 - _btc_pct - _eth_pct) if _total_usd > 0 else None
+            result.pop("_debug_error", None)
             break
-        except Exception:
+        except Exception as _e:
+            # Captured so the UI can show the REAL failure reason (status
+            # code / exception) instead of a bare "N/A" — three rounds of
+            # blind fixes (timeout, time-budget, User-Agent) haven't
+            # resolved a persistent failure, so guessing further isn't
+            # useful without seeing what's actually happening server-side.
+            result["_debug_error"] = f"{type(_e).__name__}: {_e}"
             time.sleep(2)
     return result
 
@@ -4744,9 +4751,13 @@ def main():
             # survive the page's meta-refresh (a real full reload, new
             # session every time), so it never actually held onto a value.
             for _k, _v in global_data.items():
+                if _k == "_debug_error":
+                    continue  # diagnostic only, never a "good" value to cache/reuse
                 if _v is None and _k in _LAST_GOOD_CRYPTO_GLOBAL:
                     global_data[_k] = _LAST_GOOD_CRYPTO_GLOBAL[_k]
-            _LAST_GOOD_CRYPTO_GLOBAL.update({k: v for k, v in global_data.items() if v is not None})
+            _LAST_GOOD_CRYPTO_GLOBAL.update({
+                k: v for k, v in global_data.items() if v is not None and k != "_debug_error"
+            })
 
             for _k, _v in ath_data.items():
                 if _v is None and _k in _LAST_GOOD_ATH:
@@ -4838,12 +4849,22 @@ def main():
                 sub="Updated every 5 min",
             ), unsafe_allow_html=True)
         with b2:
+            _dom_sub = "Alt season &lt;40% · BTC dominates &gt;55%"
+            _dbg = global_data.get("_debug_error")
+            if btc_dom is None and _dbg:
+                # Surfaces the ACTUAL failure (timeout / status code /
+                # connection error) instead of a bare N/A — three rounds of
+                # timeout/budget/User-Agent fixes haven't resolved a
+                # persistent failure here, so this is needed to diagnose
+                # what's really happening on the deployed server.
+                _dom_sub = f"⚠ {_dbg}"
             st.markdown(_crypto_card(
                 color=dom_color,
                 title="BTC Dominance",
                 value=dom_label,
                 value_color=dom_color,
-                sub="Alt season &lt;40% · BTC dominates &gt;55%",
+                sub=_dom_sub,
+                sub_color="#ff6b35" if (btc_dom is None and _dbg) else "#555555",
             ), unsafe_allow_html=True)
         with b3:
             st.markdown(_crypto_card(
