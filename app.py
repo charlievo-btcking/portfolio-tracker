@@ -3693,7 +3693,10 @@ def fetch_all_ath() -> dict:
 def fetch_etf_netflow() -> dict:
     """
     Scrape daily ETF netflow from Farside Investors (plain HTML, no bot protection).
-    Returns dict: {cg_id: netflow_float_millions_or_none}
+    Returns dict: {cg_id: {"value": netflow_float_millions_or_None, "date": str_or_None}}
+    `date` is Farside's own label for the row the value came from (e.g. "11 Apr"),
+    so the UI can show which day's flow is actually being displayed — this used to
+    silently show a PRIOR day's number with no indication it wasn't today's.
     """
     import re
 
@@ -3702,7 +3705,7 @@ def fetch_etf_netflow() -> dict:
         "ethereum": "https://farside.co.uk/ethereum-etf-flow-all-data/",
         "solana":   "https://farside.co.uk/sol/",
     }
-    result = {"chainlink": None}  # no page yet — Farside doesn't cover LINK
+    result = {"chainlink": {"value": None, "date": None}}  # no page yet — Farside doesn't cover LINK
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -3717,7 +3720,7 @@ def fetch_etf_netflow() -> dict:
             resp = requests.get(url, headers=headers, timeout=12)
 
             if resp.status_code != 200:
-                result[cg_id] = None
+                result[cg_id] = {"value": None, "date": None}
                 continue
 
             html = resp.text
@@ -3729,7 +3732,7 @@ def fetch_etf_netflow() -> dict:
             rows = _re.findall(r'<tr[^>]*>(.*?)</tr>', html, _re.DOTALL | _re.IGNORECASE)
 
             last_total = None
-            date_str = None
+            last_date = None
             for row in reversed(rows):
                 cells = _re.findall(r'<td[^>]*>(.*?)</td>', row, _re.DOTALL | _re.IGNORECASE)
                 if len(cells) < 3:
@@ -3738,35 +3741,39 @@ def fetch_etf_netflow() -> dict:
                 cleaned = [_re.sub(r'<[^>]+>', '', c).strip() for c in cells]
 
                 # First cell must look like a date
-                date_str = cleaned[0]
+                row_date = cleaned[0]
                 is_date = bool(
-                    _re.match(r'\d{1,2}\s+\w+', date_str) or       # "11 Apr"
-                    _re.match(r'\d{1,2}/\d{1,2}/\d{2,4}', date_str) or  # "11/04/2026"
-                    _re.match(r'\d{4}-\d{2}-\d{2}', date_str)      # "2026-04-11"
+                    _re.match(r'\d{1,2}\s+\w+', row_date) or       # "11 Apr"
+                    _re.match(r'\d{1,2}/\d{1,2}/\d{2,4}', row_date) or  # "11/04/2026"
+                    _re.match(r'\d{4}-\d{2}-\d{2}', row_date)      # "2026-04-11"
                 )
                 if not is_date:
                     continue
 
-                # Last cell = Total column
+                # Last cell = Total column. Only a genuinely MISSING cell
+                # ('-'/'—'/empty) means "not published yet" — a literal
+                # "0"/"0.0" is a real zero-flow day and must NOT be treated
+                # the same way, or a real $0 today gets silently replaced
+                # by an OLDER day's nonzero number with no indication the
+                # figure shown isn't actually today's.
                 total_raw = cleaned[-1]
-                if not total_raw or total_raw in ('-', '—', '', '0', '0.0'):
+                if not total_raw or total_raw in ('-', '—', ''):
                     continue
                 total_raw = total_raw.replace(',', '').replace(' ', '')
                 if total_raw.startswith('(') and total_raw.endswith(')'):
                     total_raw = '-' + total_raw[1:-1]
                 try:
                     val = float(total_raw)
-                    if val == 0.0:
-                        continue  # skip zero rows — likely not yet updated
-                    last_total = val
-                    break
                 except ValueError:
                     continue
+                last_total = val
+                last_date = row_date
+                break
 
-            result[cg_id] = last_total  # in USD millions
+            result[cg_id] = {"value": last_total, "date": last_date}  # value in USD millions
 
         except Exception:
-            result[cg_id] = None
+            result[cg_id] = {"value": None, "date": None}
 
         time.sleep(0.8)
 
@@ -3907,6 +3914,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
         fr         = d.get("funding_rate")
         oi_chg     = d.get("oi_change")
         etf_flow   = d.get("etf_netflow")
+        etf_date   = d.get("etf_netflow_date")
         ath        = d.get("ath_change")
         vol        = d.get("vol_30d")
         # Reference daily flow magnitude for this asset (BTC=100 default),
@@ -3970,6 +3978,12 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
             else:                          efg, ebg = "#cc3300", "#ffe0d4"
             sign = "+" if etf_flow >= 0 else ""
             etf_html = _health_badge(f"{sign}{etf_flow:.{flow_decimals}f}M", ebg, efg)
+            # Farside's own row date, so it's clear whether this is truly
+            # today's flow or the last day they'd actually published (a
+            # $0 today used to be silently swapped for an older nonzero
+            # day with nothing on screen indicating that had happened).
+            if etf_date:
+                etf_html += f'<div style="font-size:9px;color:#999999;margin-top:2px;">as of {etf_date}</div>'
         else:
             etf_html = NA
 
@@ -4823,12 +4837,16 @@ def main():
                 json.dumps(ath_data, sort_keys=True),
                 json.dumps(vol_data, sort_keys=True),
             )
-            # Inject ETF netflow into coin_data
+            # Inject ETF netflow into coin_data — value + the date it's
+            # actually from (see fetch_etf_netflow's docstring: this is no
+            # longer silently substituting an older day's number).
             for holding_ticker, d in coin_data.items():
                 entry = HEALTH_MONITOR_MAP.get(holding_ticker.upper(), {})
                 cg_id = entry.get("coingecko_id")
                 if cg_id:
-                    d["etf_netflow"] = etf_flow_raw.get(cg_id)
+                    _etf = etf_flow_raw.get(cg_id) or {}
+                    d["etf_netflow"]      = _etf.get("value")
+                    d["etf_netflow_date"] = _etf.get("date")
 
             # Same last-known-good fallback as global_data/ath_data above,
             # but per-ticker/per-field — covers Funding Rate, OI Change,
