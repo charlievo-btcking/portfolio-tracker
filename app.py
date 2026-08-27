@@ -3834,7 +3834,11 @@ def _health_badge(text, bg, fg):
             f'border-radius:3px;font-weight:600;white-space:nowrap;">{text}</span>')
 
 
-def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) -> str:
+def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, prev_data: dict = None) -> str:
+    """prev_data: {ticker: {field: value}} snapshot from the PREVIOUS fetch
+    cycle (see prev_coin_data in main()) — used only to draw ↑/↓ trend
+    arrows on Funding Rate/OI Change; never affects any calculation."""
+    prev_data = prev_data or {}
     NA = '<span style="color:#bbbbbb;">—</span>'
     headers = [
         ("Asset",        ""),
@@ -3844,8 +3848,30 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         ("ETF Netflow",  "Daily USD flow (M)"),
         ("From ATH",     "vs All-Time High"),
         ("30d Vol",      "Annualised vol"),
+        ("vs BTC",       "30d vol · relative risk"),
         ("Action",       "Recommendation"),
     ]
+
+    # BTC's own 30d vol — the benchmark every other row's "vs BTC" column is
+    # measured against, same idea as Stock Health's "vs Industry" P/E column.
+    _btc_vol = None
+    for _t, _d in coin_data.items():
+        if _d.get("display") == "BTC":
+            _btc_vol = _d.get("vol_30d")
+            break
+
+    def _trend_arrow(current, previous, epsilon):
+        """Neutral-grey ↑/↓ vs the previous fetch cycle — direction only,
+        no bullish/bearish judgement (the level-based badge color already
+        carries that). Empty string when there's nothing to compare yet."""
+        if current is None or previous is None:
+            return ""
+        diff = current - previous
+        if diff > epsilon:
+            return ' <span style="color:#999999;font-size:9px;" title="up from last update">↑</span>'
+        if diff < -epsilon:
+            return ' <span style="color:#999999;font-size:9px;" title="down from last update">↓</span>'
+        return ""
     CB   = "padding:9px 12px; border:1px solid #e0e0e0; min-width:110px; font-size:12px;"
     th_r = f'style="{CB} text-align:right; background:#f5f5f5; color:#1a1a1a; font-weight:600; white-space:nowrap;"'
     th_l = f'style="{CB} text-align:left;  background:#f5f5f5; color:#1a1a1a; font-weight:600;"'
@@ -3885,6 +3911,8 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
         else:
             label = display
 
+        _prev = prev_data.get(holding_ticker, {})
+
         # Funding rate
         if fr is not None:
             if fr > 0.01:             ffg, fbg = "#cc3300", "#ffe0d4"  # very high — warning red
@@ -3892,7 +3920,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
             elif fr >= -0.002:        ffg, fbg = "#007a5e", "#d4f5ee"  # neutral — green
             elif fr >= -0.008:        ffg, fbg = "#2255cc", "#e8f0ff"  # slightly negative — blue
             else:                     ffg, fbg = "#1a5276", "#aed6f1"  # very negative — dark blue
-            fr_html = _health_badge(f"{fr:+.4f}%", fbg, ffg)
+            fr_html = _health_badge(f"{fr:+.4f}%", fbg, ffg) + _trend_arrow(fr, _prev.get("funding_rate"), 0.0005)
         else:
             fr_html = NA
 
@@ -3903,7 +3931,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
             elif oi_chg > -3: obg, ofg = "#fff8cc", "#8a6d00"
             else:             obg, ofg = "#ffe0d4", "#cc3300"
             s = "+" if oi_chg > 0 else ""
-            oi_html = _health_badge(f"{s}{oi_chg:.2f}%", obg, ofg)
+            oi_html = _health_badge(f"{s}{oi_chg:.2f}%", obg, ofg) + _trend_arrow(oi_chg, _prev.get("oi_change"), 0.3)
         else:
             oi_html = NA
 
@@ -3953,6 +3981,20 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
             vol_html = _health_badge(f"{vol:.0f}%", vbg, vfg)
         else:
             vol_html = NA
+
+        # vs BTC — same idea as Stock Health's "vs Industry" P/E column:
+        # relative context instead of a bare absolute number. BTC's own row
+        # reads as the 1.0x baseline rather than comparing to itself.
+        if display == "BTC":
+            vsbtc_html = _health_badge("1.0x · Baseline", "#f0f0f0", "#666666")
+        elif vol is not None and _btc_vol:
+            ratio = vol / _btc_vol
+            if ratio < 0.85:   rbg, rfg, rlabel = "#d4f5ee", "#007a5e", "Calmer"
+            elif ratio <= 1.3: rbg, rfg, rlabel = "#fff8cc", "#8a6d00", "≈ Same"
+            else:              rbg, rfg, rlabel = "#ffe0d4", "#cc3300", "Riskier"
+            vsbtc_html = _health_badge(f"{ratio:.1f}x · {rlabel}", rbg, rfg)
+        else:
+            vsbtc_html = NA
 
         # ── Action Recommendation (balanced short + mid term) ──
         ls = d.get("ls_ratio")
@@ -4094,6 +4136,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None) ->
                  f'<td {td_r}>{etf_html}</td>'
                  f'<td {td_r}>{ath_html}</td>'
                  f'<td {td_r}>{vol_html}</td>'
+                 f'<td {td_r}>{vsbtc_html}</td>'
                  f'<td {td_r}>{sig_html}</td>'
                  f'</tr>\n')
 
@@ -4782,8 +4825,13 @@ def main():
             # but per-ticker/per-field — covers Funding Rate, OI Change,
             # Long/Short, ETF Netflow, 30d Vol (From ATH is already filled
             # in via ath_data before fetch_crypto_health() even runs).
+            # `prev_coin_data` is a snapshot of the PRE-update cache — the
+            # last cycle's real values — kept so the table can draw ↑/↓
+            # trend arrows (this cycle vs the previous one) on top of it.
+            prev_coin_data = {}
             for _tkr, _d in coin_data.items():
                 _last = _LAST_GOOD_COIN_DATA.get(_tkr, {})
+                prev_coin_data[_tkr] = dict(_last)
                 for _field, _val in _d.items():
                     if _val is None and _field in _last:
                         _d[_field] = _last[_field]
@@ -4914,7 +4962,7 @@ def main():
             n_rows = len(coin_data)
             table_height = 60 + (n_rows * 58) + 30
             components.html(
-                generate_crypto_health_table(coin_data, fng_val, btc_dom),
+                generate_crypto_health_table(coin_data, fng_val, btc_dom, prev_coin_data),
                 height=table_height,
                 scrolling=False,
             )
