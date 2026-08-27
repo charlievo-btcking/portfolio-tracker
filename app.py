@@ -3684,6 +3684,14 @@ def fetch_all_ath() -> dict:
         except Exception:
             pass
 
+        # A batch-call 429 usually means we're already at the edge of the
+        # rate limit — firing the per-coin fallbacks back-to-back with zero
+        # gap tends to burn through whatever's left in one burst (this is
+        # why only the first coin or two would come back while the rest
+        # stayed None). A small gap between requests costs little against
+        # the 45s budget above and lets some of that limit recover.
+        time.sleep(0.5)
+
     for entry in all_entries:
         result.setdefault(entry["coingecko_id"], None)
 
@@ -3725,6 +3733,12 @@ def fetch_crypto_sentiment() -> dict:
                 result[cg_id] = resp.json().get("sentiment_votes_up_percentage")
         except Exception:
             pass
+
+        # Same reasoning as fetch_all_ath's fallback loop: this runs right
+        # after the ATH batch + fallback calls already hit this endpoint,
+        # so firing four more requests with no gap just adds to the same
+        # burst. A small stagger costs little against the 30s budget.
+        time.sleep(0.5)
 
     for entry in HEALTH_MONITOR_MAP.values():
         result.setdefault(entry["coingecko_id"], None)
@@ -5024,13 +5038,16 @@ def main():
                 sub_color="#ff6b35" if (btc_dom is None and _dbg) else "#555555",
             ), unsafe_allow_html=True)
         with b3:
+            _mcap_sub, _mcap_sub_color = chg_str, chg_color
+            if t_mcap is None and _dbg:
+                _mcap_sub, _mcap_sub_color = f"⚠ {_dbg}", "#ff6b35"
             st.markdown(_crypto_card(
                 color=chg_color,
                 title="Total Crypto Market Cap",
                 value=mcap_str,
                 value_color="#ffffff",
-                sub=chg_str,
-                sub_color=chg_color,
+                sub=_mcap_sub,
+                sub_color=_mcap_sub_color,
                 value_size="28px",
             ), unsafe_allow_html=True)
         _t2_chg = global_data.get("total_2_change")
@@ -5040,13 +5057,16 @@ def main():
         else:
             _t2_chg_color, _t2_chg_str = "#888888", "—"
         with b4:
+            _t2_sub, _t2_sub_color = _t2_chg_str, _t2_chg_color
+            if global_data.get("total_2") is None and _dbg:
+                _t2_sub, _t2_sub_color = f"⚠ {_dbg}", "#ff6b35"
             st.markdown(_crypto_card(
                 color="#ab47bc",
                 title="Total Mcap Excl. BTC &amp; ETH",
                 value=_t2_str,
                 value_color="#ffffff",
-                sub=_t2_chg_str,
-                sub_color=_t2_chg_color,
+                sub=_t2_sub,
+                sub_color=_t2_sub_color,
                 value_size="28px",
             ), unsafe_allow_html=True)
 
