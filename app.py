@@ -3417,17 +3417,20 @@ HEALTH_MONITOR_MAP = {
 }
 
 # "Last known good" fallback for the Crypto Health Monitor's flakier fetches
-# (CoinGecko /global, per-coin ATH). MODULE-LEVEL globals, not
-# st.session_state: the page's 60s auto-refresh is a real
+# (CoinGecko /global, per-coin ATH, and the whole per-asset health table —
+# funding rate, OI change, long/short, ETF netflow, 30d vol). MODULE-LEVEL
+# globals, not st.session_state: the page's 60s auto-refresh is a real
 # <meta http-equiv="refresh"> full browser reload, not a soft Streamlit
 # rerun — that starts a brand-new session every time, so session_state
 # would never actually carry a value across refreshes. A module-level dict
 # lives in the running server process instead, so it survives across every
 # session/reload for as long as the app process stays up. Never written to
 # portfolio.json/the Google Sheet, and never influences any calculation —
-# purely a display fallback for when a fetch comes back empty.
+# purely a display fallback for when a fetch comes back empty (e.g. hit a
+# rate limit / ran out of API quota this cycle).
 _LAST_GOOD_CRYPTO_GLOBAL = {}
 _LAST_GOOD_ATH = {}
+_LAST_GOOD_COIN_DATA = {}  # {ticker: {field: value}}
 
 
 @st.cache_data(ttl=300)
@@ -4774,6 +4777,19 @@ def main():
                 cg_id = entry.get("coingecko_id")
                 if cg_id:
                     d["etf_netflow"] = etf_flow_raw.get(cg_id)
+
+            # Same last-known-good fallback as global_data/ath_data above,
+            # but per-ticker/per-field — covers Funding Rate, OI Change,
+            # Long/Short, ETF Netflow, 30d Vol (From ATH is already filled
+            # in via ath_data before fetch_crypto_health() even runs).
+            for _tkr, _d in coin_data.items():
+                _last = _LAST_GOOD_COIN_DATA.get(_tkr, {})
+                for _field, _val in _d.items():
+                    if _val is None and _field in _last:
+                        _d[_field] = _last[_field]
+                _LAST_GOOD_COIN_DATA.setdefault(_tkr, {}).update(
+                    {k: v for k, v in _d.items() if v is not None}
+                )
 
         # --- Global Banner ---
         fng_val  = global_data.get("fng_value")
