@@ -237,6 +237,18 @@ div:has(> iframe) {
 
 # ─── Constants ───────────────────────────────────────────────────────────────
 PORTFOLIO_FILE = "portfolio.json"
+# A real browser User-Agent for every CoinGecko call — Streamlit Cloud's
+# free tier shares egress IPs across many apps, and CoinGecko's free API
+# rate-limits/blocks bare "python-requests/x.x" traffic far more
+# aggressively than traffic that looks like an ordinary browser. This is
+# the single biggest lever for the persistent "N/A" on BTC Dominance/Total
+# Market Cap/From ATH that a shared IP can trigger.
+COINGECKO_HEADERS = {
+    "accept": "application/json",
+    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"),
+}
+
 KNOWN_STOCKS = {"MSFT", "NVDA", "AAPL", "TSLA", "META", "AMZN",
                 "GOOGL", "GOOG", "AMD", "INTC", "CRM", "NFLX"}
 KNOWN_ETFS   = {"GLD", "IAU", "GDX", "GDXJ", "SPY", "QQQ", "VTI",
@@ -681,10 +693,7 @@ def fetch_prices(tickers: tuple) -> dict:
             try:
                 resp = requests.get(
                     url, timeout=20,
-                    headers={
-                        "accept": "application/json",
-                        "User-Agent": "Mozilla/5.0 (compatible; portfolio-tracker/1.0)"
-                    }
+                    headers=COINGECKO_HEADERS,
                 )
                 if resp.status_code == 429:
                     time.sleep(3 ** _attempt)   # 3, 9, 27, 81s
@@ -712,7 +721,7 @@ def fetch_prices(tickers: tuple) -> dict:
                         f"https://api.coingecko.com/api/v3/simple/price"
                         f"?ids={cg_id}&vs_currencies=usd",
                         timeout=10,
-                        headers={"accept": "application/json"}
+                        headers=COINGECKO_HEADERS,
                     )
                     if resp.status_code == 429:
                         time.sleep(3 ** _attempt)
@@ -785,6 +794,7 @@ def fetch_prices_7d(holdings_tuple) -> dict:
                             f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart"
                             f"?vs_currency=usd&days=10&interval=daily",
                             timeout=10,
+                            headers=COINGECKO_HEADERS,
                         )
                         if resp.status_code == 429:
                             time.sleep(2 ** _attempt)
@@ -2999,6 +3009,7 @@ def fetch_single_price(ticker: str, asset_type: str = "stock") -> tuple:
             resp = requests.get(
                 f"https://api.coingecko.com/api/v3/simple/price?ids={known_id}&vs_currencies=usd",
                 timeout=5,
+                headers=COINGECKO_HEADERS,
             ).json()
             price = resp.get(known_id, {}).get("usd", 0)
             if price and price > 0:
@@ -3009,7 +3020,8 @@ def fetch_single_price(ticker: str, asset_type: str = "stock") -> tuple:
     # Step 2: search by symbol (prefer exact symbol match)
     try:
         coins = requests.get(
-            f"https://api.coingecko.com/api/v3/search?query={t}", timeout=5
+            f"https://api.coingecko.com/api/v3/search?query={t}", timeout=5,
+            headers=COINGECKO_HEADERS,
         ).json().get("coins", [])
         match = next(
             (c for c in coins if c["symbol"].upper() == t),
@@ -3020,6 +3032,7 @@ def fetch_single_price(ticker: str, asset_type: str = "stock") -> tuple:
             resp = requests.get(
                 f"https://api.coingecko.com/api/v3/simple/price?ids={cg_id}&vs_currencies=usd",
                 timeout=5,
+                headers=COINGECKO_HEADERS,
             ).json()
             price = resp.get(cg_id, {}).get("usd", 0)
             if price and price > 0:
@@ -3441,7 +3454,7 @@ def fetch_crypto_global() -> dict:
             g = requests.get(
                 "https://api.coingecko.com/api/v3/global",
                 timeout=15,
-                headers={"accept": "application/json"},
+                headers=COINGECKO_HEADERS,
             ).json()["data"]
             result["btc_dom"]     = g["market_cap_percentage"].get("btc")
             result["total_mcap"]  = g.get("total_market_cap", {}).get("usd")
@@ -3453,7 +3466,7 @@ def fetch_crypto_global() -> dict:
                     "https://api.coingecko.com/api/v3/coins/markets"
                     "?vs_currency=usd&ids=bitcoin,ethereum&order=market_cap_desc&per_page=2&page=1",
                     timeout=8,
-                    headers={"accept": "application/json"},
+                    headers=COINGECKO_HEADERS,
                 ).json()
                 _btc_mcap = next((c["market_cap"] for c in _markets if c["id"] == "bitcoin"), 0) or 0
                 _eth_mcap = next((c["market_cap"] for c in _markets if c["id"] == "ethereum"), 0) or 0
@@ -3594,7 +3607,7 @@ def fetch_all_ath() -> dict:
                 "per_page": 10,
                 "sparkline": "false",
             },
-            headers={"accept": "application/json"},
+            headers=COINGECKO_HEADERS,
             timeout=15,
         )
         if resp.status_code == 200:
@@ -3638,7 +3651,7 @@ def fetch_all_ath() -> dict:
                     "community_data": "false",
                     "developer_data": "false",
                 },
-                headers={"accept": "application/json"},
+                headers=COINGECKO_HEADERS,
                 timeout=15,
             )
             if resp.status_code == 200:
