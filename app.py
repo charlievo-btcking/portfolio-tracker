@@ -3454,11 +3454,20 @@ def fetch_crypto_global() -> dict:
     # Only the RETRY COUNT is trimmed (3→2) to bound the worst case.
     for attempt in range(2):
         try:
-            g = requests.get(
+            _resp = requests.get(
                 "https://api.coingecko.com/api/v3/global",
                 timeout=15,
                 headers=COINGECKO_HEADERS,
-            ).json()["data"]
+            )
+            if _resp.status_code != 200:
+                # A JSONDecodeError alone doesn't say WHY the body wasn't
+                # JSON (blocked by a WAF? rate-limited? something else?) —
+                # the status code + a snippet of the actual body is what's
+                # needed to tell those apart.
+                result["_debug_error"] = f"HTTP {_resp.status_code}: {_resp.text[:150]!r}"
+                time.sleep(2)
+                continue
+            g = _resp.json()["data"]
             result["btc_dom"]     = g["market_cap_percentage"].get("btc")
             result["total_mcap"]  = g.get("total_market_cap", {}).get("usd")
             result["mcap_change"] = g.get("market_cap_change_percentage_24h_usd")
@@ -3978,7 +3987,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
             if vol < 50:   vbg, vfg = "#d4f5ee", "#007a5e"
             elif vol < 80: vbg, vfg = "#fff8cc", "#8a6d00"
             else:          vbg, vfg = "#ffe0d4", "#cc3300"
-            vol_html = _health_badge(f"{vol:.0f}%", vbg, vfg)
+            vol_html = _health_badge(f"{vol:.0f}%", vbg, vfg) + _trend_arrow(vol, _prev.get("vol_30d"), 1.0)
         else:
             vol_html = NA
 
