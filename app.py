@@ -3435,24 +3435,36 @@ _LAST_GOOD_SENTIMENT = {}  # {coingecko_id: sentiment_votes_up_percentage}
 
 
 @st.cache_data(ttl=300)
+def fetch_fear_greed() -> dict:
+    """Fear & Greed index — independent source (alternative.me, not
+    CoinGecko), split out from fetch_crypto_global so a CoinGecko outage
+    doesn't also blank this out. Raises on failure so it isn't cached (see
+    fetch_crypto_global's docstring for why that matters)."""
+    fng = requests.get("https://api.alternative.me/fng/?limit=1", timeout=10).json()
+    entry = fng["data"][0]
+    return {"fng_value": int(entry["value"]), "fng_label": entry["value_classification"]}
+
+
+@st.cache_data(ttl=300)
 def fetch_crypto_global() -> dict:
-    result = {}
-    # Fear & Greed - always works
-    try:
-        fng = requests.get(
-            "https://api.alternative.me/fng/?limit=1",
-            timeout=10,
-        ).json()
-        entry = fng["data"][0]
-        result["fng_value"] = int(entry["value"])
-        result["fng_label"] = entry["value_classification"]
-    except Exception:
-        pass
-    # CoinGecko global - retry up to 2 times. Timeout kept generous (15s —
-    # this endpoint is genuinely a bit slow) rather than cut short, since a
-    # too-tight timeout was killing responses that would have succeeded
-    # given a couple more seconds (that's what caused the N/A regression).
-    # Only the RETRY COUNT is trimmed (3→2) to bound the worst case.
+    """CoinGecko /global + BTC/ETH market data (dominance, total mcap,
+    total mcap ex-BTC/ETH).
+
+    IMPORTANT: raises on total failure instead of returning an all-None
+    dict. st.cache_data only caches a function's return value, never an
+    exception — so if this returned {} (or all-None fields) on failure,
+    THAT WOULD GET CACHED for the full 300s ttl, meaning a single 429
+    guarantees N/A for the next 5 minutes even if CoinGecko recovers 10s
+    later (with the page's 60s auto-refresh, that's up to 5 refresh cycles
+    stuck on stale N/A). Raising means main() gets a fresh attempt on the
+    very next call instead, and falls back to _LAST_GOOD_CRYPTO_GLOBAL
+    there in the meantime.
+    """
+    last_err = "unknown error"
+    # Retry up to 2 times. Timeout kept generous (15s — this endpoint is
+    # genuinely a bit slow) rather than cut short, since a too-tight
+    # timeout was killing responses that would have succeeded given a
+    # couple more seconds (that's what caused an earlier N/A regression).
     for attempt in range(2):
         try:
             _resp = requests.get(
@@ -3465,12 +3477,12 @@ def fetch_crypto_global() -> dict:
                 # JSON (blocked by a WAF? rate-limited? something else?) —
                 # the status code + a snippet of the actual body is what's
                 # needed to tell those apart.
-                result["_debug_error"] = f"HTTP {_resp.status_code}: {_resp.text[:150]!r}"
+                last_err = f"HTTP {_resp.status_code}: {_resp.text[:150]!r}"
                 time.sleep(2)
                 continue
             g = _resp.json()["data"]
+            result = {}
             result["btc_dom"]     = g["market_cap_percentage"].get("btc")
-            result["total_mcap"]  = g.get("total_market_cap", {}).get("usd")
             result["mcap_change"] = g.get("market_cap_change_percentage_24h_usd")
             _total_usd = g.get("total_market_cap", {}).get("usd") or 0
             result["total_mcap"] = _total_usd
@@ -3499,17 +3511,13 @@ def fetch_crypto_global() -> dict:
                 _btc_pct  = (_mcap_pct.get("btc") or 0) / 100
                 _eth_pct  = (_mcap_pct.get("eth") or 0) / 100
                 result["total_2"] = _total_usd * (1 - _btc_pct - _eth_pct) if _total_usd > 0 else None
-            result.pop("_debug_error", None)
-            break
+            return result
         except Exception as _e:
             # Captured so the UI can show the REAL failure reason (status
-            # code / exception) instead of a bare "N/A" — three rounds of
-            # blind fixes (timeout, time-budget, User-Agent) haven't
-            # resolved a persistent failure, so guessing further isn't
-            # useful without seeing what's actually happening server-side.
-            result["_debug_error"] = f"{type(_e).__name__}: {_e}"
+            # code / exception) instead of a bare "N/A".
+            last_err = f"{type(_e).__name__}: {_e}"
             time.sleep(2)
-    return result
+    raise RuntimeError(last_err)
 
 
 @st.cache_data(ttl=300)
@@ -3695,6 +3703,16 @@ def fetch_all_ath() -> dict:
     for entry in all_entries:
         result.setdefault(entry["coingecko_id"], None)
 
+    # If literally every coin came back empty — batch AND every per-coin
+    # fallback — this is a sustained CoinGecko block, not one flaky coin.
+    # Raise instead of returning an all-None dict: st.cache_data would
+    # otherwise cache that emptiness for the full 30-minute ttl, so the
+    # next rerun would just replay the same failure instead of retrying.
+    # A PARTIAL result (some coins None) is still returned/cached normally
+    # — those are real successes worth keeping.
+    if not any(v is not None for v in result.values()):
+        raise RuntimeError("CoinGecko ATH: batch + all per-coin fallbacks returned nothing")
+
     return result
 
 
@@ -3742,6 +3760,12 @@ def fetch_crypto_sentiment() -> dict:
 
     for entry in HEALTH_MONITOR_MAP.values():
         result.setdefault(entry["coingecko_id"], None)
+
+    # Same reasoning as fetch_all_ath: an all-None result here would
+    # otherwise get cached for the full 1h ttl by st.cache_data, locking
+    # in "no sentiment for anyone" for an hour after one bad stretch.
+    if not any(v is not None for v in result.values()):
+        raise RuntimeError("CoinGecko sentiment: every coin returned nothing")
 
     return result
 
@@ -4879,11 +4903,44 @@ def main():
                     unsafe_allow_html=True)
 
         with st.spinner("Loading crypto market data..."):
-            global_data  = fetch_crypto_global()
-            ath_data     = fetch_all_ath()
+            # fetch_crypto_global / fetch_all_ath / fetch_crypto_sentiment
+            # now raise on TOTAL failure instead of returning an all-None
+            # dict — st.cache_data only caches a successful return, so a
+            # dict full of Nones would otherwise get cached as "the
+            # answer" for the whole ttl (5min/30min/1h), guaranteeing N/A
+            # for that whole window even if CoinGecko recovers seconds
+            # later. Catching the exception here and starting from an
+            # empty dict lets the per-field fallback below (which was
+            # already in place) do its job on every kind of failure, not
+            # just a partial one.
+            try:
+                global_data = fetch_crypto_global()
+            except Exception as _e:
+                global_data = {"_debug_error": f"{type(_e).__name__}: {_e}"}
+            try:
+                global_data.update(fetch_fear_greed())
+            except Exception:
+                pass  # fng_value/fng_label just stay missing — backfilled below
+            for _gf in ("fng_value", "fng_label", "btc_dom", "total_mcap",
+                        "mcap_change", "total_2", "total_2_change"):
+                global_data.setdefault(_gf, None)
+
+            try:
+                ath_data = fetch_all_ath()
+            except Exception:
+                ath_data = {}
+            for _entry in HEALTH_MONITOR_MAP.values():
+                ath_data.setdefault(_entry["coingecko_id"], None)
+
             vol_data     = fetch_all_30d_vols()
             etf_flow_raw = fetch_etf_netflow()
-            sentiment_data = fetch_crypto_sentiment()
+
+            try:
+                sentiment_data = fetch_crypto_sentiment()
+            except Exception:
+                sentiment_data = {}
+            for _entry in HEALTH_MONITOR_MAP.values():
+                sentiment_data.setdefault(_entry["coingecko_id"], None)
             for _k, _v in sentiment_data.items():
                 if _v is None and _k in _LAST_GOOD_SENTIMENT:
                     sentiment_data[_k] = _LAST_GOOD_SENTIMENT[_k]
