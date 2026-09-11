@@ -3456,10 +3456,22 @@ HEALTH_MONITOR_MAP = {
 # rerun — that starts a brand-new session every time, so session_state
 # would never actually carry a value across refreshes. A module-level dict
 # lives in the running server process instead, so it survives across every
-# session/reload for as long as the app process stays up. Never written to
-# portfolio.json/the Google Sheet, and never influences any calculation —
-# purely a display fallback for when a fetch comes back empty (e.g. hit a
-# rate limit / ran out of API quota this cycle).
+# session/reload for as long as the app process stays up.
+#
+# NOTE: deliberately NOT also persisted to a local file. Checked first —
+# Streamlit Community Cloud wipes the app's local filesystem on every
+# redeploy/reboot (confirmed via Streamlit's own community forum:
+# https://discuss.streamlit.io/t/files-lost-after-reboot-in-streamlit-cloud/33917
+# and https://discuss.streamlit.io/t/can-streamlit-community-cloud-recover-a-lost-local-sqlite-file-after-a-reboot-redeploy/121770),
+# same as the in-memory dict — so a local cache file would add complexity
+# and a new failure mode for zero actual benefit on this host. Surviving
+# an actual redeploy would need an external store (this app's existing
+# Google Sheet sync is the natural candidate) — a bigger, separate change,
+# not worth doing speculatively.
+#
+# Never written to portfolio.json/the Google Sheet, and never influences
+# any calculation — purely a display fallback for when a fetch comes back
+# empty (e.g. hit a rate limit / ran out of API quota this cycle).
 _LAST_GOOD_CRYPTO_GLOBAL = {}
 _LAST_GOOD_ATH = {}
 _LAST_GOOD_COIN_DATA = {}  # {ticker: {field: value}}
@@ -5108,28 +5120,38 @@ def main():
                 value_color=fng_color,
                 sub="Updated every 5 min",
             ), unsafe_allow_html=True)
+        # The raw exception text (HTTP 429 body, JSON error payload, etc.)
+        # used to be dumped straight into these cards' subtitles — useful
+        # while root-causing the N/A issue, but a 3-line wall of raw JSON
+        # under a metric card is not something an end user needs to see on
+        # every rate-limit blip. It's logged to the server console instead
+        # (visible in Streamlit Cloud's log viewer if this ever needs
+        # debugging again), and the UI just shows a short, calm label. This
+        # only shows in place of a real number when there's ALSO no
+        # _LAST_GOOD_CRYPTO_GLOBAL value to fall back on yet (i.e. no
+        # successful fetch at all since this process started) — normally
+        # brief, since the very next 5-minute cycle usually succeeds.
+        _dbg = global_data.get("_debug_error")
+        if _dbg:
+            print(f"[Crypto Health Monitor] CoinGecko /global fetch failed: {_dbg}")
+        _no_history_sub = "Rate limited — retrying…"
         with b2:
             _dom_sub = "Alt season &lt;40% · BTC dominates &gt;55%"
-            _dbg = global_data.get("_debug_error")
-            if btc_dom is None and _dbg:
-                # Surfaces the ACTUAL failure (timeout / status code /
-                # connection error) instead of a bare N/A — three rounds of
-                # timeout/budget/User-Agent fixes haven't resolved a
-                # persistent failure here, so this is needed to diagnose
-                # what's really happening on the deployed server.
-                _dom_sub = f"⚠ {_dbg}"
+            _dom_sub_color = "#555555"
+            if btc_dom is None:
+                _dom_sub, _dom_sub_color = _no_history_sub, "#888888"
             st.markdown(_crypto_card(
                 color=dom_color,
                 title="BTC Dominance",
                 value=dom_label,
                 value_color=dom_color,
                 sub=_dom_sub,
-                sub_color="#ff6b35" if (btc_dom is None and _dbg) else "#555555",
+                sub_color=_dom_sub_color,
             ), unsafe_allow_html=True)
         with b3:
             _mcap_sub, _mcap_sub_color = chg_str, chg_color
-            if t_mcap is None and _dbg:
-                _mcap_sub, _mcap_sub_color = f"⚠ {_dbg}", "#ff6b35"
+            if t_mcap is None:
+                _mcap_sub, _mcap_sub_color = _no_history_sub, "#888888"
             st.markdown(_crypto_card(
                 color=chg_color,
                 title="Total Crypto Market Cap",
@@ -5147,8 +5169,8 @@ def main():
             _t2_chg_color, _t2_chg_str = "#888888", "—"
         with b4:
             _t2_sub, _t2_sub_color = _t2_chg_str, _t2_chg_color
-            if global_data.get("total_2") is None and _dbg:
-                _t2_sub, _t2_sub_color = f"⚠ {_dbg}", "#ff6b35"
+            if global_data.get("total_2") is None:
+                _t2_sub, _t2_sub_color = _no_history_sub, "#888888"
             st.markdown(_crypto_card(
                 color="#ab47bc",
                 title="Total Mcap Excl. BTC &amp; ETH",
