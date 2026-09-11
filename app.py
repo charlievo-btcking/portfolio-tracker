@@ -5129,8 +5129,18 @@ def main():
 
         # --- Per-Coin Health Table ---
         if coin_data:
+            # Row/legend heights bumped: the Action column's reason text
+            # regularly wraps to 2 lines now (e.g. "heavy ETF outflow
+            # -258.2M · elevated funding +0.0100%"), and the trailing
+            # "Action guide" legend block (added after the table, inside
+            # generate_crypto_health_table's returned HTML) wasn't counted
+            # at all before — both together made the iframe too short and
+            # clipped the legend off the bottom.
+            HEADER_HEIGHT = 60   # column title row + sub-label row
+            ROW_HEIGHT    = 72   # per-row: multi-line Action reason + badges
+            LEGEND_HEIGHT = 50   # "Action guide: ACCUMULATE/HOLD/WATCH/REDUCE" block
             n_rows = len(coin_data)
-            table_height = 60 + (n_rows * 58) + 30
+            table_height = HEADER_HEIGHT + (n_rows * ROW_HEIGHT) + LEGEND_HEIGHT
             components.html(
                 generate_crypto_health_table(coin_data, fng_val, btc_dom, prev_coin_data),
                 height=table_height,
