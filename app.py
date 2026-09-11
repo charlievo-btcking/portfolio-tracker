@@ -1592,6 +1592,16 @@ def risk_reward_chart(df, vol_data: dict = None):
         "crypto": "#f7931a",
     }
 
+    # Alternate each label above/below its bubble by x-rank (across ALL
+    # holdings, not per asset-type trace) instead of a fixed "top center"
+    # for every point. Holdings often cluster tightly in vol/return space
+    # (e.g. SOL/ETHA/IBIT all ~60-70% vol, or ONDO stacked right above
+    # ROSE) — giving x-neighbors opposite sides is a simple way to keep
+    # their labels from landing on top of each other or the next bubble.
+    _rank = df_plot["vol_30d"].rank(method="first").astype(int)
+    _label_pos = {idx: ("top center" if r % 2 == 1 else "bottom center")
+                  for idx, r in zip(df_plot.index, _rank)}
+
     fig = go.Figure()
 
     for atype in ["stock", "etf", "crypto"]:
@@ -1621,7 +1631,7 @@ def risk_reward_chart(df, vol_data: dict = None):
             mode="markers+text",
             name=type_label,
             text=["" for _ in range(len(sub))] if _priv else sub["name"],
-            textposition="top center",
+            textposition=[_label_pos[i] for i in sub.index],
             textfont=dict(size=11, family="IBM Plex Mono", color="#333333"),
             marker=dict(
                 size=(sub["value_usd"] / max_val * 38 + 12).clip(12, 50),
