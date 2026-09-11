@@ -195,11 +195,33 @@ html, body, [class*="css"] {
     border-color: #1e1e1e !important;
     margin: 16px 0 !important;
 }
-[data-testid="stSidebar"] [data-testid="stSelectbox"] > div {
+/* Streamlit's selectbox is now built on react-aria's ComboBox (not the old
+   BaseWeb Select this rule was originally written for) — the visible box
+   is a `div[role="group"]`, and the selected-value text lives in a plain
+   `<input role="combobox">` inside it, NOT a direct child `div` of
+   [data-testid="stSelectbox"] (that old selector matches nothing now, so
+   the box silently fell back to Streamlit's unstyled white default).
+   Verified in a real browser: the combobox `<button>` (the dropdown
+   toggle) claims nearly the whole row by default, so flex-shrink was
+   squeezing the input down to ~18px — just wide enough to render nothing
+   before the text got clipped by its own padding. Giving the button a
+   fixed small width frees the rest of the row for the input to grow into. */
+[data-testid="stSidebar"] [data-testid="stSelectbox"] div[role="group"] {
     background: #111111 !important;
     border: 1px solid #333333 !important;
-    color: #e0e0e0 !important;
     border-radius: 6px !important;
+}
+[data-testid="stSidebar"] [data-testid="stSelectbox"] input[role="combobox"] {
+    background: transparent !important;
+    color: #e0e0e0 !important;
+    flex: 1 1 auto !important;
+    width: auto !important;
+}
+[data-testid="stSidebar"] [data-testid="stSelectbox"] button {
+    flex: 0 0 auto !important;
+    width: 2rem !important;
+    color: #888888 !important;
+    background: transparent !important;
 }
 [data-testid="stSidebar"] [data-testid="stTabs"] button {
     color: #888 !important;
