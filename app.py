@@ -14,7 +14,7 @@ import plotly.graph_objects as go
 import json
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 import time
 import gspread
 from google.oauth2.service_account import Credentials
@@ -3686,10 +3686,15 @@ def _fetch_binance(symbol: str, _cbust: str = "") -> dict:
 
 @st.cache_data(ttl=1800)
 def fetch_all_ath() -> dict:
-    """Fetch ATH change % for all monitored coins via CoinGecko."""
+    """Fetch ATH change % + a few other /coins/markets fields (ATH date,
+    market cap rank, circulating/max supply) for all monitored coins via
+    CoinGecko. Returns {cg_id: {"ath_pct", "ath_date", "rank",
+    "circ_supply", "max_supply"} or None}."""
     result = {}
 
-    # Attempt 1: batch call (fastest)
+    # Attempt 1: batch call (fastest) — every field below comes from this
+    # SAME response already being fetched for ath_pct, so the rank/supply/
+    # ath_date additions cost zero extra requests on the common path.
     try:
         all_ids = ",".join(e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values())
         resp = requests.get(
@@ -3707,7 +3712,13 @@ def fetch_all_ath() -> dict:
             for coin in resp.json():
                 val = coin.get("ath_change_percentage")
                 if val is not None:
-                    result[coin["id"]] = val
+                    result[coin["id"]] = {
+                        "ath_pct":     val,
+                        "ath_date":    coin.get("ath_date"),
+                        "rank":        coin.get("market_cap_rank"),
+                        "circ_supply": coin.get("circulating_supply"),
+                        "max_supply":  coin.get("max_supply"),
+                    }
             # Check if all coins returned
             all_ids_list = [e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values()]
             if all(result.get(cg_id) is not None for cg_id in all_ids_list):
@@ -3750,10 +3761,17 @@ def fetch_all_ath() -> dict:
             if resp.status_code == 200:
                 md = resp.json().get("market_data", {})
                 ath_val = md.get("ath_change_percentage", {})
-                if isinstance(ath_val, dict):
-                    result[cg_id] = ath_val.get("usd")
-                else:
-                    result[cg_id] = ath_val
+                ath_val = ath_val.get("usd") if isinstance(ath_val, dict) else ath_val
+                ath_date = md.get("ath_date", {})
+                ath_date = ath_date.get("usd") if isinstance(ath_date, dict) else ath_date
+                if ath_val is not None:
+                    result[cg_id] = {
+                        "ath_pct":     ath_val,
+                        "ath_date":    ath_date,
+                        "rank":        md.get("market_cap_rank"),
+                        "circ_supply": md.get("circulating_supply"),
+                        "max_supply":  md.get("max_supply"),
+                    }
         except Exception:
             pass
 
@@ -3985,8 +4003,13 @@ def fetch_crypto_health(holdings_tickers: tuple, ath_data: str, vol_data: str) -
             continue
         d = {"display": entry["display"]}
         d.update(_fetch_binance(entry["binance_symbol"], _cbust=datetime.now().strftime("%Y-%m-%d-%H")))
-        d["ath_change"] = ath.get(entry["coingecko_id"])
-        d["vol_30d"]    = vol.get(entry["display"])
+        _ath_entry = ath.get(entry["coingecko_id"]) or {}
+        d["ath_change"]  = _ath_entry.get("ath_pct")
+        d["ath_date"]    = _ath_entry.get("ath_date")
+        d["mcap_rank"]   = _ath_entry.get("rank")
+        d["circ_supply"] = _ath_entry.get("circ_supply")
+        d["max_supply"]  = _ath_entry.get("max_supply")
+        d["vol_30d"]     = vol.get(entry["display"])
         result[holding_ticker] = d
     return result
 
@@ -4009,6 +4032,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
         ("Long/Short",   "ratio · >1 long · <1 short"),
         ("ETF Netflow",  "Daily USD flow (M)"),
         ("From ATH",     "vs All-Time High"),
+        ("Rank / Supply", "Mcap rank · % circulating"),
         ("30d Vol",      "Annualised vol"),
         ("vs BTC",       "30d vol · relative risk"),
         ("Sentiment",    "% bullish votes (community)"),
@@ -4063,6 +4087,10 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
         etf_flow   = d.get("etf_netflow")
         etf_date   = d.get("etf_netflow_date")
         ath        = d.get("ath_change")
+        ath_date   = d.get("ath_date")
+        mcap_rank  = d.get("mcap_rank")
+        circ_supply = d.get("circ_supply")
+        max_supply  = d.get("max_supply")
         vol        = d.get("vol_30d")
         # Reference daily flow magnitude for this asset (BTC=100 default),
         # used to scale the ETF-netflow thresholds and decimal precision
@@ -4134,14 +4162,42 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
         else:
             etf_html = NA
 
-        # From ATH
+        # From ATH — plus how long ago that ATH was, so a -40% doesn't read
+        # the same whether it's a fresh pullback or a multi-year drawdown.
         if ath is not None:
             if ath > -30:   abg, afg = "#d4f5ee", "#007a5e"
             elif ath > -60: abg, afg = "#fff8cc", "#8a6d00"
             else:           abg, afg = "#ffe0d4", "#cc3300"
             ath_html = _health_badge(f"{ath:.1f}%", abg, afg)
+            if ath_date:
+                try:
+                    _days_since_ath = (datetime.now(timezone.utc) - datetime.fromisoformat(
+                        ath_date.replace("Z", "+00:00"))).days
+                    ath_html += f'<div style="font-size:9px;color:#999999;margin-top:2px;">{_days_since_ath}d ago</div>'
+                except Exception:
+                    pass
         else:
             ath_html = NA
+
+        # Market cap rank + % of max supply already circulating — a coin
+        # closer to its max supply has less future dilution risk than one
+        # with a lot of unlocked/unminted supply still ahead of it. Some
+        # coins (ETH, SOL) have no max supply at all — genuinely uncapped/
+        # inflationary, not missing data, so labelled as such instead of
+        # left blank. LINK, by contrast, IS capped (1B max) — verified via
+        # a live API check rather than assumed.
+        if mcap_rank is not None:
+            rank_str = f"#{mcap_rank}"
+            if max_supply and circ_supply is not None:
+                pct_circ = circ_supply / max_supply * 100
+                if pct_circ >= 90:   spg, sbg2 = "#007a5e", "#d4f5ee"
+                elif pct_circ >= 70: spg, sbg2 = "#8a6d00", "#fff8cc"
+                else:                spg, sbg2 = "#cc3300", "#ffe0d4"
+                supply_html = _health_badge(f"{rank_str} · {pct_circ:.0f}% circ.", sbg2, spg)
+            else:
+                supply_html = _health_badge(f"{rank_str} · no max supply", "#f0f0f0", "#666666")
+        else:
+            supply_html = NA
 
         # 30d volatility
         if vol is not None:
@@ -4320,6 +4376,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
                  f'<td {td_r}>{ls_html}</td>'
                  f'<td {td_r}>{etf_html}</td>'
                  f'<td {td_r}>{ath_html}</td>'
+                 f'<td {td_r}>{supply_html}</td>'
                  f'<td {td_r}>{vol_html}</td>'
                  f'<td {td_r}>{vsbtc_html}</td>'
                  f'<td {td_r}>{sentiment_html}</td>'
