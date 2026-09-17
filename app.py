@@ -3496,7 +3496,6 @@ HEALTH_MONITOR_MAP = {
 _LAST_GOOD_CRYPTO_GLOBAL = {}
 _LAST_GOOD_ATH = {}
 _LAST_GOOD_COIN_DATA = {}  # {ticker: {field: value}}
-_LAST_GOOD_SENTIMENT = {}  # {coingecko_id: sentiment_votes_up_percentage}
 
 
 @st.cache_data(ttl=300)
@@ -3800,60 +3799,6 @@ def fetch_all_ath() -> dict:
 
 
 @st.cache_data(ttl=3600)
-def fetch_crypto_sentiment() -> dict:
-    """Community sentiment poll (% of CoinGecko users voting bullish) —
-    the closest free, legitimate equivalent to Stock Health's "Analyst
-    Upside" column. NOT the same thing: this is a crowd vote, not a
-    professional analyst's price target, and should be labelled as such
-    wherever it's shown. Only available via the per-coin detail endpoint
-    (not the fast /coins/markets batch call ATH uses), so this is a
-    genuinely separate request per coin — kept to a long 1h cache and a
-    single attempt each (same pattern as fetch_all_ath's fallback) to
-    limit how much extra load it puts on the same CoinGecko endpoint
-    that's already been rate-limit-prone today."""
-    result = {}
-    _deadline = time.monotonic() + 30
-    for entry in HEALTH_MONITOR_MAP.values():
-        cg_id = entry["coingecko_id"]
-        if time.monotonic() > _deadline:
-            break
-        try:
-            resp = requests.get(
-                f"https://api.coingecko.com/api/v3/coins/{cg_id}",
-                params={
-                    "localization": "false",
-                    "tickers": "false",
-                    "market_data": "false",
-                    "community_data": "false",
-                    "developer_data": "false",
-                },
-                headers=COINGECKO_HEADERS,
-                timeout=15,
-            )
-            if resp.status_code == 200:
-                result[cg_id] = resp.json().get("sentiment_votes_up_percentage")
-        except Exception:
-            pass
-
-        # Same reasoning as fetch_all_ath's fallback loop: this runs right
-        # after the ATH batch + fallback calls already hit this endpoint,
-        # so firing four more requests with no gap just adds to the same
-        # burst. A small stagger costs little against the 30s budget.
-        time.sleep(0.5)
-
-    for entry in HEALTH_MONITOR_MAP.values():
-        result.setdefault(entry["coingecko_id"], None)
-
-    # Same reasoning as fetch_all_ath: an all-None result here would
-    # otherwise get cached for the full 1h ttl by st.cache_data, locking
-    # in "no sentiment for anyone" for an hour after one bad stretch.
-    if not any(v is not None for v in result.values()):
-        raise RuntimeError("CoinGecko sentiment: every coin returned nothing")
-
-    return result
-
-
-@st.cache_data(ttl=3600)
 def fetch_etf_netflow() -> dict:
     """
     Scrape daily ETF netflow from Farside Investors (plain HTML, no bot protection).
@@ -4035,7 +3980,6 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
         ("Rank / Supply", "Mcap rank · % circulating"),
         ("30d Vol",      "Annualised vol"),
         ("vs BTC",       "30d vol · relative risk"),
-        ("Sentiment",    "% bullish votes (community)"),
         ("Action",       "Recommendation"),
     ]
 
@@ -4222,21 +4166,6 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
         else:
             vsbtc_html = NA
 
-        # Community Sentiment — the closest FREE equivalent to Stock
-        # Health's "Analyst Upside", explicitly labelled as a crowd vote
-        # (CoinGecko's sentiment poll), not professional analyst coverage,
-        # which doesn't exist for crypto. Never used as an Action signal
-        # below — it's informational only, deliberately excluded from the
-        # score so a popularity-vote spike can't drive a real recommendation.
-        sentiment = d.get("sentiment_up")
-        if sentiment is not None:
-            if sentiment >= 70:   sbg, sfg = "#d4f5ee", "#007a5e"
-            elif sentiment >= 40: sbg, sfg = "#fff8cc", "#8a6d00"
-            else:                 sbg, sfg = "#ffe0d4", "#cc3300"
-            sentiment_html = _health_badge(f"{sentiment:.0f}% bullish", sbg, sfg)
-        else:
-            sentiment_html = NA
-
         # ── Action Recommendation (balanced short + mid term) ──
         ls = d.get("ls_ratio")
 
@@ -4379,7 +4308,6 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
                  f'<td {td_r}>{supply_html}</td>'
                  f'<td {td_r}>{vol_html}</td>'
                  f'<td {td_r}>{vsbtc_html}</td>'
-                 f'<td {td_r}>{sentiment_html}</td>'
                  f'<td {td_r}>{sig_html}</td>'
                  f'</tr>\n')
 
@@ -5025,8 +4953,8 @@ def main():
                     unsafe_allow_html=True)
 
         with st.spinner("Loading crypto market data..."):
-            # fetch_crypto_global / fetch_all_ath / fetch_crypto_sentiment
-            # now raise on TOTAL failure instead of returning an all-None
+            # fetch_crypto_global / fetch_all_ath now raise on TOTAL failure
+            # instead of returning an all-None
             # dict — st.cache_data only caches a successful return, so a
             # dict full of Nones would otherwise get cached as "the
             # answer" for the whole ttl (5min/30min/1h), guaranteeing N/A
@@ -5056,17 +4984,6 @@ def main():
 
             vol_data     = fetch_all_30d_vols()
             etf_flow_raw = fetch_etf_netflow()
-
-            try:
-                sentiment_data = fetch_crypto_sentiment()
-            except Exception:
-                sentiment_data = {}
-            for _entry in HEALTH_MONITOR_MAP.values():
-                sentiment_data.setdefault(_entry["coingecko_id"], None)
-            for _k, _v in sentiment_data.items():
-                if _v is None and _k in _LAST_GOOD_SENTIMENT:
-                    sentiment_data[_k] = _LAST_GOOD_SENTIMENT[_k]
-            _LAST_GOOD_SENTIMENT.update({k: v for k, v in sentiment_data.items() if v is not None})
 
             # CoinGecko's /global and per-coin endpoints are occasionally
             # flaky even with retries/timeouts tuned — these numbers don't
@@ -5105,7 +5022,6 @@ def main():
                     _etf = etf_flow_raw.get(cg_id) or {}
                     d["etf_netflow"]      = _etf.get("value")
                     d["etf_netflow_date"] = _etf.get("date")
-                    d["sentiment_up"]     = sentiment_data.get(cg_id)
 
             # Same last-known-good fallback as global_data/ath_data above,
             # but per-ticker/per-field — covers Funding Rate, OI Change,
