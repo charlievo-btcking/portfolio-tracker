@@ -260,16 +260,37 @@ div:has(> iframe) {
 # ─── Constants ───────────────────────────────────────────────────────────────
 PORTFOLIO_FILE = "portfolio.json"
 # A real browser User-Agent for every CoinGecko call — Streamlit Cloud's
-# free tier shares egress IPs across many apps, and CoinGecko's free API
-# rate-limits/blocks bare "python-requests/x.x" traffic far more
-# aggressively than traffic that looks like an ordinary browser. This is
-# the single biggest lever for the persistent "N/A" on BTC Dominance/Total
-# Market Cap/From ATH that a shared IP can trigger.
+# free tier shares egress IPs across many apps, and CoinGecko's free
+# ANONYMOUS API rate-limits by IP, not by app. Verified directly (curl
+# looping api.coingecko.com/api/v3/global from this dev machine): even a
+# single machine hits HTTP 429 after ~5 calls — CoinGecko's anonymous
+# limit is roughly that tight. Streamlit Cloud's egress IP is shared
+# across many unrelated apps' traffic at once, so that shared quota is
+# realistically ALREADY spent before this app's own request goes out —
+# no amount of retry/timeout/header tuning on our side fixes an
+# already-exhausted IP-level quota, since none of it is IP-specific to us.
+#
+# A free CoinGecko "Demo" API key fixes this properly: it's a personal
+# key with its OWN quota (100 calls/min, 10k/month, per CoinGecko's docs
+# — https://docs.coingecko.com/v3.0.1/reference/authentication), separate
+# from whatever anonymous traffic is also leaving the same shared IP. Sign
+# up free at https://www.coingecko.com/en/developers/dashboard, then add
+# it as a Streamlit Cloud secret named COINGECKO_API_KEY (App settings →
+# Secrets → `COINGECKO_API_KEY = "..."`) — never commit it to the repo.
+# Falls back to the same anonymous behavior as before if no key is set.
+try:
+    _COINGECKO_API_KEY = st.secrets.get("COINGECKO_API_KEY")
+except Exception:
+    _COINGECKO_API_KEY = None
+_COINGECKO_API_KEY = _COINGECKO_API_KEY or os.environ.get("COINGECKO_API_KEY")
+
 COINGECKO_HEADERS = {
     "accept": "application/json",
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"),
 }
+if _COINGECKO_API_KEY:
+    COINGECKO_HEADERS["x-cg-demo-api-key"] = _COINGECKO_API_KEY
 
 KNOWN_STOCKS = {"MSFT", "NVDA", "AAPL", "TSLA", "META", "AMZN",
                 "GOOGL", "GOOG", "AMD", "INTC", "CRM", "NFLX"}
