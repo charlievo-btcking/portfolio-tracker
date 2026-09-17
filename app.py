@@ -731,7 +731,7 @@ def fetch_prices(tickers: tuple) -> dict:
     if cg_ids:
         ids_str = ",".join(cg_ids.values())
         url = (f"https://api.coingecko.com/api/v3/simple/price"
-               f"?ids={ids_str}&vs_currencies=usd&x_cg_demo_api_key=")
+               f"?ids={ids_str}&vs_currencies=usd")
         for _attempt in range(5):
             try:
                 resp = requests.get(
