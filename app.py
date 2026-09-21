@@ -292,6 +292,21 @@ COINGECKO_HEADERS = {
 if _COINGECKO_API_KEY:
     COINGECKO_HEADERS["x-cg-demo-api-key"] = _COINGECKO_API_KEY
 
+# Alpha Vantage — used ONLY as a per-ticker fallback when yfinance's own
+# fundamentals fetch fails (see _fetch_fundamentals_alphavantage). The free
+# tier is 25 calls/day, 5/min TOTAL (verified via alphavantage.co's docs at
+# integration time) — nowhere near enough to be a primary source refreshed
+# hourly across a multi-ticker portfolio, so it's deliberately NOT wired
+# into the main yfinance fetch path. Same secrets/env pattern as
+# COINGECKO_API_KEY: add as a Streamlit Cloud secret named
+# ALPHAVANTAGE_API_KEY. No key set = fundamentals behave exactly as before
+# (yfinance only, "_error" shown on failure).
+try:
+    _ALPHAVANTAGE_API_KEY = st.secrets.get("ALPHAVANTAGE_API_KEY")
+except Exception:
+    _ALPHAVANTAGE_API_KEY = None
+_ALPHAVANTAGE_API_KEY = _ALPHAVANTAGE_API_KEY or os.environ.get("ALPHAVANTAGE_API_KEY")
+
 KNOWN_STOCKS = {"MSFT", "NVDA", "AAPL", "TSLA", "META", "AMZN",
                 "GOOGL", "GOOG", "AMD", "INTC", "CRM", "NFLX"}
 KNOWN_ETFS   = {"GLD", "IAU", "GDX", "GDXJ", "SPY", "QQQ", "VTI",
@@ -3107,9 +3122,62 @@ INDUSTRY_PE_FALLBACK = {
 MAG8_TICKERS = ["AAPL", "META", "AMZN", "GOOGL", "TSLA", "AVGO", "MSFT", "PLTR", "SPCX"]
 
 
+@st.cache_data(ttl=86400)  # 24h — see _ALPHAVANTAGE_API_KEY's docstring: the
+# free tier is only 25 calls/day TOTAL, so a per-ticker result is cached for
+# a full day once fetched. Fundamentals (P/E, EPS, margins...) don't swing
+# enough intraday for a day-old fallback value to be misleading.
+def _fetch_fundamentals_alphavantage(ticker: str) -> dict:
+    """Fallback fundamentals source, used ONLY when yfinance's own fetch for
+    this ticker has already failed. Returns {} (never raises) if no key is
+    configured, the ticker isn't found, or the call fails — callers treat
+    that identically to "no fallback available" and keep the original
+    yfinance error. Field names verified directly against Alpha Vantage's
+    OVERVIEW endpoint (curl with their public apikey=demo), not assumed:
+    no live price or debt/equity in this endpoint, so "upside" and
+    "de_ratio" stay unavailable here (None) rather than guessed."""
+    if not _ALPHAVANTAGE_API_KEY:
+        return {}
+    try:
+        resp = requests.get(
+            "https://www.alphavantage.co/query",
+            params={"function": "OVERVIEW", "symbol": ticker, "apikey": _ALPHAVANTAGE_API_KEY},
+            timeout=10,
+        )
+        data = resp.json()
+    except Exception:
+        return {}
+    if not data or "Symbol" not in data:
+        # Empty dict / a rate-limit "Note" or "Information" string instead
+        # of real fields both land here — either way, nothing usable.
+        return {}
+
+    def _num(key):
+        v = data.get(key)
+        if v in (None, "", "None", "-"):
+            return None
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    return {
+        "pe":          _num("PERatio"),
+        "fwd_pe":      _num("ForwardPE"),
+        "peg":         _num("PEGRatio"),
+        "eps":         _num("EPS"),
+        "rev_growth":  _num("QuarterlyRevenueGrowthYOY"),
+        "margin":      _num("ProfitMargin"),
+        "roe":         _num("ReturnOnEquityTTM"),
+        "market_cap":  _num("MarketCapitalization"),
+    }
+
+
 @st.cache_data(ttl=3600)
 def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
-    """Fetch key fundamental metrics for stock tickers via yfinance."""
+    """Fetch key fundamental metrics for stock tickers via yfinance, with
+    an Alpha Vantage fallback per-ticker when yfinance itself fails (see
+    _fetch_fundamentals_alphavantage's docstring for why it's gated so
+    tightly — 25 calls/day total on the free tier)."""
     result = {}
     for ticker in tickers:
         try:
@@ -3136,11 +3204,13 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
             try:
                 info = yf_obj.info
             except Exception as e:
-                result[ticker] = {"_error": str(e)[:100]}
+                _av = _fetch_fundamentals_alphavantage(ticker)
+                result[ticker] = _av if _av else {"_error": str(e)[:100]}
                 continue
 
             if not info or len(info) < 5:
-                result[ticker] = {"_error": "empty info dict"}
+                _av = _fetch_fundamentals_alphavantage(ticker)
+                result[ticker] = _av if _av else {"_error": "empty info dict"}
                 continue
 
             # Fall back to .info only for whichever piece fast_info couldn't provide
@@ -3207,7 +3277,8 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
                 "change_pct":  change_pct,
             }
         except Exception as e:
-            result[ticker] = {"_error": str(e)[:100]}
+            _av = _fetch_fundamentals_alphavantage(ticker)
+            result[ticker] = _av if _av else {"_error": str(e)[:100]}
     return result
 
 
