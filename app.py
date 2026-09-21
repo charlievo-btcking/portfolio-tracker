@@ -3591,6 +3591,14 @@ CRYPTO_WATCHLIST = ["HYPE"]
 _LAST_GOOD_CRYPTO_GLOBAL = {}
 _LAST_GOOD_ATH = {}
 _LAST_GOOD_COIN_DATA = {}  # {ticker: {field: value}}
+# Same pattern, same reasoning, for Stock Fundamentals — added after a
+# multi-ticker yfinance outage on the deployed host ALSO exhausted Alpha
+# Vantage's 25-calls/day fallback quota in one go (many tickers failing in
+# the same cycle means many fallback calls fire in the same cycle), which
+# briefly made several rows show nothing at all instead of just falling
+# back to the OTHER source — this makes "neither source worked this
+# cycle" degrade to last-known-good instead of a blank row.
+_LAST_GOOD_FUNDAMENTALS = {}  # {ticker: {field: value}}
 
 
 @st.cache_data(ttl=300)
@@ -5060,6 +5068,25 @@ def main():
             # param name) still busts the cache once an hour, on purpose.
             cache_bust = datetime.now().strftime("%Y-%m-%d-%H")
             fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
+            # Last-known-good fallback, same idea as the Crypto Health
+            # Monitor's (see _LAST_GOOD_FUNDAMENTALS's comment): a ticker
+            # that failed BOTH yfinance and the Alpha Vantage fallback this
+            # cycle keeps showing its last real numbers instead of a blank
+            # row. A per-field merge, not a whole-ticker swap, so a ticker
+            # that got SOME fields (e.g. from Alpha Vantage) still gets the
+            # missing ones (e.g. de_ratio) backfilled if we have them.
+            for _tkr, _d in fund_data.items():
+                _last = _LAST_GOOD_FUNDAMENTALS.get(_tkr, {})
+                if "_error" in _d:
+                    if _last:
+                        fund_data[_tkr] = dict(_last)
+                    continue
+                for _field, _val in _d.items():
+                    if _val is None and _field in _last:
+                        _d[_field] = _last[_field]
+                _LAST_GOOD_FUNDAMENTALS.setdefault(_tkr, {}).update(
+                    {k: v for k, v in _d.items() if v is not None}
+                )
         # Height scales with the actual row count so it never clips when
         # tickers are added/removed later. Every row now carries at least
         # one two-line cell (Market Cap; Rev Growth can add a second), so
