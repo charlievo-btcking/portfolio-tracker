@@ -5070,15 +5070,8 @@ def main():
             scrolling=False,
         )
         st.markdown('<div style="margin-top:-2rem;"></div>', unsafe_allow_html=True)
-        # Same "is my key actually being used" indicator as the Crypto
-        # Health Monitor's caption — Alpha Vantage is a per-ticker FALLBACK
-        # only (see _fetch_fundamentals_alphavantage's docstring), so this
-        # deliberately doesn't claim it's "in use" — just that it's ready
-        # to catch a yfinance failure if/when one happens this cycle.
-        _av_key_status = (f"🔑 Alpha Vantage fallback ready (len={len(_ALPHAVANTAGE_API_KEY)})"
-                           if _ALPHAVANTAGE_API_KEY else
-                           "⚠ no Alpha Vantage API key detected (yfinance failures show as errors, no fallback)")
-        st.caption(f"📡 Fundamentals: yfinance · {_av_key_status}")
+        _av_key_status = "Alpha Vantage 🔑" if _ALPHAVANTAGE_API_KEY else "Alpha Vantage ⚠"
+        st.caption(f"📡 yfinance · {_av_key_status}")
     else:
         st.caption("No stock holdings found.")
 
@@ -5339,25 +5332,10 @@ def main():
                 scrolling=False,
             )
             st.markdown('<div style="margin-top:-2rem;"></div>', unsafe_allow_html=True)
-            # Whether COINGECKO_API_KEY was actually picked up from
-            # st.secrets/env at startup — shown plainly here instead of
-            # only in server logs, since "is my key even being used?" is
-            # the first thing to rule out when N/A persists despite having
-            # added one (a typo'd secret name, a key nested under the
-            # wrong TOML section, etc. all look identical to "no key" from
-            # inside the app — this makes that state visible, not silent).
-            # Length shown (never the key itself) so a copy-paste mistake —
-            # e.g. quotes pasted twice, trailing whitespace, wrong secret
-            # picked — is visible as "an unexpectedly short/long key" rather
-            # than looking identical to a correctly-configured one.
-            _key_status = (f"🔑 key active (len={len(_COINGECKO_API_KEY)})"
-                            if _COINGECKO_API_KEY else "⚠ no CoinGecko API key detected")
+            _cg_status = "CoinGecko 🔑" if _COINGECKO_API_KEY else "CoinGecko ⚠"
             st.caption(
-                f"📡 Funding/OI: Bitget + OKX · "
-                f"ATH/Vol: CoinGecko + yfinance ({_key_status}) · "
-                f"ETF Flow: Farside Investors · "
-                f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
-                f"ETF Flow refreshes every 60 min"
+                f"📡 Bitget · OKX · {_cg_status} · yfinance · Farside · "
+                f"Updated: {datetime.now().strftime('%H:%M:%S')}"
             )
         # --- Insight callouts ---
         if fng_val is not None and fng_val > 80:
