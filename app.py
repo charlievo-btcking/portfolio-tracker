@@ -5195,9 +5195,22 @@ def main():
                 scrolling=False,
             )
             st.markdown('<div style="margin-top:-2rem;"></div>', unsafe_allow_html=True)
+            # Whether COINGECKO_API_KEY was actually picked up from
+            # st.secrets/env at startup — shown plainly here instead of
+            # only in server logs, since "is my key even being used?" is
+            # the first thing to rule out when N/A persists despite having
+            # added one (a typo'd secret name, a key nested under the
+            # wrong TOML section, etc. all look identical to "no key" from
+            # inside the app — this makes that state visible, not silent).
+            # Length shown (never the key itself) so a copy-paste mistake —
+            # e.g. quotes pasted twice, trailing whitespace, wrong secret
+            # picked — is visible as "an unexpectedly short/long key" rather
+            # than looking identical to a correctly-configured one.
+            _key_status = (f"🔑 key active (len={len(_COINGECKO_API_KEY)})"
+                            if _COINGECKO_API_KEY else "⚠ no CoinGecko API key detected")
             st.caption(
                 f"📡 Funding/OI: Bitget + OKX · "
-                f"ATH/Vol: CoinGecko + yfinance · "
+                f"ATH/Vol: CoinGecko + yfinance ({_key_status}) · "
                 f"ETF Flow: Farside Investors · "
                 f"Updated: {datetime.now().strftime('%H:%M:%S')} · "
                 f"ETF Flow refreshes every 60 min"
