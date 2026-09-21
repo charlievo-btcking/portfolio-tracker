@@ -3150,6 +3150,11 @@ def _fetch_fundamentals_alphavantage(ticker: str) -> dict:
     if not data or "Symbol" not in data:
         # Empty dict / a rate-limit "Note" or "Information" string instead
         # of real fields both land here — either way, nothing usable.
+        # Logged to the server console (not the UI) so a real cause —
+        # daily/per-minute quota hit vs. something else — is checkable in
+        # Streamlit Cloud's log viewer instead of guessed at blind.
+        _reason = data.get("Note") or data.get("Information") or data or "empty response"
+        print(f"[Stock Fundamentals] Alpha Vantage fallback failed for {ticker}: {_reason}")
         return {}
 
     def _num(key):
@@ -3210,11 +3215,13 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
             try:
                 info = yf_obj.info
             except Exception as e:
+                print(f"[Stock Fundamentals] yfinance .info failed for {ticker}: {e}")
                 _av = _fetch_fundamentals_alphavantage(ticker)
                 result[ticker] = _av if _av else {"_error": str(e)[:100]}
                 continue
 
             if not info or len(info) < 5:
+                print(f"[Stock Fundamentals] yfinance .info empty for {ticker}")
                 _av = _fetch_fundamentals_alphavantage(ticker)
                 result[ticker] = _av if _av else {"_error": "empty info dict"}
                 continue
@@ -3283,6 +3290,7 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
                 "change_pct":  change_pct,
             }
         except Exception as e:
+            print(f"[Stock Fundamentals] unexpected error for {ticker}: {e}")
             _av = _fetch_fundamentals_alphavantage(ticker)
             result[ticker] = _av if _av else {"_error": str(e)[:100]}
     return result
