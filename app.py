@@ -320,6 +320,7 @@ COINGECKO_MAP = {
     "ONDO":  "ondo-finance",
     "ROSE":  "oasis-network",
     "PENGU": "pudgy-penguins",
+    "HYPE":  "hyperliquid",
 }
 
 # ─── Default portfolio ────────────────────────────────────────────────────────
@@ -3538,6 +3539,11 @@ HEALTH_MONITOR_MAP = {
     "ETHA": {"display": "ETH",  "coingecko_id": "ethereum",  "binance_symbol": "ETHUSDT",  "sosovalue_index": "us-eth-spot", "flow_scale": 50},
     "SOL":  {"display": "SOL",  "coingecko_id": "solana",    "binance_symbol": "SOLUSDT",  "sosovalue_index": "us-sol-spot", "flow_scale": 10},
     "LINK": {"display": "LINK", "coingecko_id": "chainlink", "binance_symbol": "LINKUSDT", "sosovalue_index": "us-link-spot", "flow_scale": 1},
+    # No spot ETF exists for HYPE, so ETF Netflow just renders "—" for it —
+    # same treatment LINK already gets, since fetch_etf_netflow() only
+    # scrapes Farside's bitcoin/ethereum/solana pages (flow_scale is inert
+    # here, kept only for consistency with the other rows' shape).
+    "HYPE": {"display": "HYPE", "coingecko_id": "hyperliquid", "binance_symbol": "HYPEUSDT", "sosovalue_index": None, "flow_scale": 1},
 }
 
 # "Last known good" fallback for the Crypto Health Monitor's flakier fetches
@@ -4001,6 +4007,38 @@ def fetch_all_30d_vols() -> dict:
             results[symbol] = round(float(log_returns.std() * np.sqrt(365) * 100), 1)
         except Exception:
             results[symbol] = None
+
+    # CoinGecko fallback for coins Yahoo Finance simply doesn't carry at
+    # all (verified directly — e.g. "HYPE-USD" returns "No data found,
+    # symbol may be delisted" from yfinance, it was never listed there in
+    # the first place). Only runs for symbols still None above, using the
+    # SAME log-return/annualisation formula so the numbers stay comparable
+    # across both sources.
+    for symbol, entry in HEALTH_MONITOR_MAP.items():
+        display = entry["display"]
+        if results.get(display) is not None:
+            continue  # yfinance already got it
+        cg_id = entry.get("coingecko_id")
+        if not cg_id:
+            continue
+        try:
+            resp = requests.get(
+                f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart",
+                params={"vs_currency": "usd", "days": "30", "interval": "daily"},
+                headers=COINGECKO_HEADERS,
+                timeout=15,
+            )
+            if resp.status_code != 200:
+                continue
+            prices = [p[1] for p in resp.json().get("prices", [])]
+            if len(prices) < 20:
+                continue
+            close = pd.Series(prices)
+            log_returns = np.log(close / close.shift(1)).dropna()
+            results[display] = round(float(log_returns.std() * np.sqrt(365) * 100), 1)
+        except Exception:
+            pass
+
     return results
 
 
@@ -5009,6 +5047,15 @@ def main():
             scrolling=False,
         )
         st.markdown('<div style="margin-top:-2rem;"></div>', unsafe_allow_html=True)
+        # Same "is my key actually being used" indicator as the Crypto
+        # Health Monitor's caption — Alpha Vantage is a per-ticker FALLBACK
+        # only (see _fetch_fundamentals_alphavantage's docstring), so this
+        # deliberately doesn't claim it's "in use" — just that it's ready
+        # to catch a yfinance failure if/when one happens this cycle.
+        _av_key_status = (f"🔑 Alpha Vantage fallback ready (len={len(_ALPHAVANTAGE_API_KEY)})"
+                           if _ALPHAVANTAGE_API_KEY else
+                           "⚠ no Alpha Vantage API key detected (yfinance failures show as errors, no fallback)")
+        st.caption(f"📡 Fundamentals: yfinance · {_av_key_status}")
     else:
         st.caption("No stock holdings found.")
 
