@@ -3164,6 +3164,11 @@ def _fetch_fundamentals_alphavantage(ticker: str) -> dict:
     return {
         "pe":          _num("PERatio"),
         "fwd_pe":      _num("ForwardPE"),
+        # Same fallback chain the main yfinance path uses for "vs Industry"
+        # (INDUSTRY_PE_FALLBACK is a static local dict, not an API call —
+        # free to reuse here even though the rest of this data came from
+        # Alpha Vantage instead of yfinance).
+        "industry_pe": INDUSTRY_PE_FALLBACK.get(ticker.upper()) or INDUSTRY_PE_FALLBACK["default"],
         "peg":         _num("PEGRatio"),
         "eps":         _num("EPS"),
         "rev_growth":  _num("QuarterlyRevenueGrowthYOY"),
