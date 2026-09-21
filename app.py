@@ -3546,6 +3546,19 @@ HEALTH_MONITOR_MAP = {
     "HYPE": {"display": "HYPE", "coingecko_id": "hyperliquid", "binance_symbol": "HYPEUSDT", "sosovalue_index": None, "flow_scale": 1},
 }
 
+# Coins to show in the Crypto Health Monitor purely to WATCH — no portfolio
+# position required or implied. Deliberately a hardcoded constant, not a
+# portfolio.json field or UI control: on Streamlit Cloud this app syncs
+# portfolio.json's holdings/trades from Google Sheets (see load_from_gsheet)
+# using a FIXED schema of named worksheets — any extra top-level key added
+# to the local JSON (like a "watchlist" list) would just get silently
+# dropped on the next GSheet reload, since that function only ever
+# reconstructs {holdings, trades, usd_cad_rate, realized_pnl_total}. A
+# real persisted watchlist would need its own GSheet worksheet wired into
+# that sync path — more than this "just let me see HYPE too" ask needs.
+# Edit this list directly to add/remove a watch-only coin.
+CRYPTO_WATCHLIST = ["HYPE"]
+
 # "Last known good" fallback for the Crypto Health Monitor's flakier fetches
 # (CoinGecko /global, per-coin ATH, and the whole per-asset health table —
 # funding rate, OI change, long/short, ETF netflow, 30d vol). MODULE-LEVEL
@@ -4073,10 +4086,14 @@ def _health_badge(text, bg, fg):
             f'border-radius:3px;font-weight:600;white-space:nowrap;">{text}</span>')
 
 
-def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, prev_data: dict = None) -> str:
+def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, prev_data: dict = None,
+                                  watchlist_tickers: tuple = ()) -> str:
     """prev_data: {ticker: {field: value}} snapshot from the PREVIOUS fetch
     cycle (see prev_coin_data in main()) — used only to draw ↑/↓ trend
-    arrows on Funding Rate/OI Change; never affects any calculation."""
+    arrows on Funding Rate/OI Change; never affects any calculation.
+    watchlist_tickers: tickers shown with no actual portfolio position
+    (see CRYPTO_WATCHLIST) — marked with a 👁 so they're never mistaken
+    for a real holding."""
     prev_data = prev_data or {}
     NA = '<span style="color:#bbbbbb;">—</span>'
     headers = [
@@ -4155,6 +4172,8 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
             label = f'{display} <span title="Derivatives data unavailable in this region" style="cursor:help;">⚠️</span>'
         else:
             label = display
+        if holding_ticker in watchlist_tickers:
+            label += ' <span title="On your watchlist — not an actual holding" style="cursor:help;color:#888888;">👁</span>'
 
         _prev = prev_data.get(holding_ticker, {})
 
@@ -5060,12 +5079,15 @@ def main():
         st.caption("No stock holdings found.")
 
     # ── Crypto Health Monitor ──
-    # Show for any holding that maps to HEALTH_MONITOR_MAP (IBIT→BTC, ETHA→ETH, SOL, LINK)
+    # Show for any holding that maps to HEALTH_MONITOR_MAP (IBIT→BTC, ETHA→ETH, SOL, LINK),
+    # PLUS anything in CRYPTO_WATCHLIST even without an actual position —
+    # watch-only rows are visually marked (see "👁" in generate_crypto_health_table).
     _map_order = list(HEALTH_MONITOR_MAP.keys())
+    _held_tickers = {h["ticker"] for h in portfolio["holdings"]}
+    watchlist_tickers = tuple(t for t in CRYPTO_WATCHLIST if t in HEALTH_MONITOR_MAP and t not in _held_tickers)
     monitor_tickers = tuple(
-        t for t in _map_order
-        if any(h["ticker"] == t for h in portfolio["holdings"])
-    )
+        t for t in _map_order if t in _held_tickers
+    ) + watchlist_tickers
     if monitor_tickers:
         st.markdown('<div class="section-title">⛓️ Crypto Health Monitor</div>',
                     unsafe_allow_html=True)
@@ -5308,7 +5330,7 @@ def main():
             n_rows = len(coin_data)
             table_height = HEADER_HEIGHT + (n_rows * ROW_HEIGHT) + LEGEND_HEIGHT
             components.html(
-                generate_crypto_health_table(coin_data, fng_val, btc_dom, prev_coin_data),
+                generate_crypto_health_table(coin_data, fng_val, btc_dom, prev_coin_data, watchlist_tickers),
                 height=table_height,
                 scrolling=False,
             )
