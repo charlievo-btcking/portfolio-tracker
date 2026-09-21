@@ -3539,11 +3539,11 @@ HEALTH_MONITOR_MAP = {
     "ETHA": {"display": "ETH",  "coingecko_id": "ethereum",  "binance_symbol": "ETHUSDT",  "sosovalue_index": "us-eth-spot", "flow_scale": 50},
     "SOL":  {"display": "SOL",  "coingecko_id": "solana",    "binance_symbol": "SOLUSDT",  "sosovalue_index": "us-sol-spot", "flow_scale": 10},
     "LINK": {"display": "LINK", "coingecko_id": "chainlink", "binance_symbol": "LINKUSDT", "sosovalue_index": "us-link-spot", "flow_scale": 1},
-    # No spot ETF exists for HYPE, so ETF Netflow just renders "—" for it —
-    # same treatment LINK already gets, since fetch_etf_netflow() only
-    # scrapes Farside's bitcoin/ethereum/solana pages (flow_scale is inert
-    # here, kept only for consistency with the other rows' shape).
-    "HYPE": {"display": "HYPE", "coingecko_id": "hyperliquid", "binance_symbol": "HYPEUSDT", "sosovalue_index": None, "flow_scale": 1},
+    # flow_scale=5 (pivot 2.5M) calibrated against Farside's real /hyp/
+    # data: ~3.9M average daily flow, ~108M max — sized between SOL (10)
+    # and LINK's placeholder (1, never actually exercised since Farside
+    # doesn't cover LINK at all).
+    "HYPE": {"display": "HYPE", "coingecko_id": "hyperliquid", "binance_symbol": "HYPEUSDT", "sosovalue_index": None, "flow_scale": 5},
 }
 
 # Coins to show in the Crypto Health Monitor purely to WATCH — no portfolio
@@ -3900,9 +3900,13 @@ def fetch_etf_netflow() -> dict:
     import re
 
     pages = {
-        "bitcoin":  "https://farside.co.uk/bitcoin-etf-flow-all-data/",
-        "ethereum": "https://farside.co.uk/ethereum-etf-flow-all-data/",
-        "solana":   "https://farside.co.uk/sol/",
+        "bitcoin":     "https://farside.co.uk/bitcoin-etf-flow-all-data/",
+        "ethereum":    "https://farside.co.uk/ethereum-etf-flow-all-data/",
+        "solana":      "https://farside.co.uk/sol/",
+        "hyperliquid": "https://farside.co.uk/hyp/",  # verified live — title
+        # "Hyperliquid ETF Flow (US$m) – Farside Investors", same table
+        # shape as /sol/ (Minimum/Maximum/Average/Total summary rows above
+        # the dated rows, already handled by the is_date filter below).
     }
     result = {"chainlink": {"value": None, "date": None}}  # no page yet — Farside doesn't cover LINK
     headers = {
