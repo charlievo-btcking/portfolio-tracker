@@ -292,19 +292,18 @@ COINGECKO_HEADERS = {
 if _COINGECKO_API_KEY:
     COINGECKO_HEADERS["x-cg-demo-api-key"] = _COINGECKO_API_KEY
 
-# Alpha Vantage — re-added as a per-ticker fundamentals fallback (removed
-# once already after a batch yfinance outage burned through its 25-calls/
-# day quota in one go; see fetch_stock_fundamentals's _AV_BUDGET_PER_CYCLE
-# for the fix — capping how many fallback calls one fetch cycle can spend,
-# instead of firing one per failed ticker uncapped). Same secrets/env
-# pattern as COINGECKO_API_KEY: Streamlit Cloud secret named
-# ALPHAVANTAGE_API_KEY. No key set = fundamentals behave exactly as before
-# (yfinance only, "_error"/last-known-good on failure).
+# Finnhub — replaces Alpha Vantage as the per-ticker fundamentals fallback.
+# Free tier: 60 calls/min, no published daily cap (Alpha Vantage's 25/day
+# was the actual root cause of the repeated "table half blank" reports —
+# a batch yfinance outage across 8-10 tickers burned that in one cycle).
+# Same secrets/env pattern as COINGECKO_API_KEY: Streamlit Cloud secret
+# named FINNHUB_API_KEY. No key set = fundamentals behave exactly as
+# before (yfinance only, "_error"/last-known-good on failure).
 try:
-    _ALPHAVANTAGE_API_KEY = st.secrets.get("ALPHAVANTAGE_API_KEY")
+    _FINNHUB_API_KEY = st.secrets.get("FINNHUB_API_KEY")
 except Exception:
-    _ALPHAVANTAGE_API_KEY = None
-_ALPHAVANTAGE_API_KEY = _ALPHAVANTAGE_API_KEY or os.environ.get("ALPHAVANTAGE_API_KEY")
+    _FINNHUB_API_KEY = None
+_FINNHUB_API_KEY = _FINNHUB_API_KEY or os.environ.get("FINNHUB_API_KEY")
 
 KNOWN_STOCKS = {"MSFT", "NVDA", "AAPL", "TSLA", "META", "AMZN",
                 "GOOGL", "GOOG", "AMD", "INTC", "CRM", "NFLX"}
@@ -3121,90 +3120,80 @@ INDUSTRY_PE_FALLBACK = {
 }
 MAG8_TICKERS = ["AAPL", "META", "AMZN", "GOOGL", "TSLA", "AVGO", "MSFT", "PLTR", "SPCX"]
 
-# Fired per FAILED ticker inside one fetch_stock_fundamentals() call — a
-# portfolio with 8-10 stock tickers all failing yfinance in the same cycle
-# (a real thing that's happened: a shared-IP block on Streamlit Cloud, not
-# a per-ticker fluke) would otherwise fire that many Alpha Vantage calls
-# back-to-back, burning through its 25-calls/day quota in ONE bad cycle
-# and leaving nothing for the rest of the day. Capping it here means a bad
-# cycle degrades to "some tickers get the fallback, the rest keep showing
-# last-known-good" instead of "quota's gone, every future cycle today is
-# yfinance-only too."
-_AV_BUDGET_PER_CYCLE = 5
-
-
-@st.cache_data(ttl=86400)  # 24h — the free tier is only 25 calls/day TOTAL,
-# so a per-ticker result is cached for a full day once fetched. Fundamentals
-# (P/E, EPS, margins...) don't swing enough intraday for a day-old fallback
-# value to be misleading.
-def _fetch_fundamentals_alphavantage(ticker: str) -> dict:
+@st.cache_data(ttl=3600)  # 1h — matches fetch_stock_fundamentals' own ttl;
+# Finnhub's free tier (60 calls/min, no published daily cap) doesn't need
+# the aggressive 24h caching Alpha Vantage's 25/day forced on us.
+def _fetch_fundamentals_finnhub(ticker: str) -> dict:
     """Fallback fundamentals source, used ONLY when yfinance's own fetch for
-    this ticker has already failed AND the calling cycle still has budget
-    left (see _AV_BUDGET_PER_CYCLE). Returns {} (never raises) if no key is
+    this ticker has already failed. Returns {} (never raises) if no key is
     configured, the ticker isn't found, or the call fails — callers treat
     that identically to "no fallback available" and keep the original
-    yfinance error / last-known-good. Field names verified directly against
-    Alpha Vantage's OVERVIEW endpoint (curl with their public apikey=demo),
-    not assumed: no live price or debt/equity in this endpoint, so "upside"
-    and "de_ratio" stay unavailable here (None) rather than guessed."""
-    if not _ALPHAVANTAGE_API_KEY:
+    yfinance error / last-known-good.
+
+    IMPORTANT: Finnhub has no public demo/sandbox key, unlike CoinGecko's
+    anonymous tier or Alpha Vantage's apikey=demo — field names below are
+    best-effort from Finnhub's documented /stock/metric conventions
+    (confirmed via their GitHub issues and third-party writeups: roeTTM,
+    roaTTM, totalDebt/totalEquityQuarterly are real), NOT independently
+    curl-verified against a live response the way CoinGecko/Alpha Vantage's
+    were. The raw response is logged server-side below specifically so any
+    wrong field name is immediately visible and fixable from the first
+    real deploy, instead of silently returning None forever."""
+    if not _FINNHUB_API_KEY:
         return {}
     try:
         resp = requests.get(
-            "https://www.alphavantage.co/query",
-            params={"function": "OVERVIEW", "symbol": ticker, "apikey": _ALPHAVANTAGE_API_KEY},
+            "https://finnhub.io/api/v1/stock/metric",
+            params={"symbol": ticker, "metric": "all", "token": _FINNHUB_API_KEY},
             timeout=10,
         )
         data = resp.json()
     except Exception:
         return {}
-    if not data or "Symbol" not in data:
-        # Empty dict / a rate-limit "Note" or "Information" string instead
-        # of real fields both land here — either way, nothing usable.
-        # Logged to the server console (not the UI) so a real cause —
-        # daily/per-minute quota hit vs. something else — is checkable in
-        # Streamlit Cloud's log viewer instead of guessed at blind.
-        _reason = data.get("Note") or data.get("Information") or data or "empty response"
-        print(f"[Stock Fundamentals] Alpha Vantage fallback failed for {ticker}: {_reason}")
+    metric = data.get("metric") if isinstance(data, dict) else None
+    if not metric:
+        print(f"[Stock Fundamentals] Finnhub fallback failed for {ticker}: {data}")
         return {}
+    # Logged once per successful call (not just on failure) until field
+    # names are confirmed correct against a real response — safe to remove
+    # once verified, but cheap enough to leave in for now.
+    print(f"[Stock Fundamentals] Finnhub raw metric keys for {ticker}: {sorted(metric.keys())}")
 
-    def _num(key):
-        v = data.get(key)
-        if v in (None, "", "None", "-"):
-            return None
-        try:
-            return float(v)
-        except (TypeError, ValueError):
-            return None
+    def _num(*keys):
+        for key in keys:
+            v = metric.get(key)
+            if v in (None, "", "None", "-"):
+                continue
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                continue
+        return None
 
+    _mcap = _num("marketCapitalization")  # Finnhub reports this in millions USD
     return {
-        "pe":          _num("PERatio"),
-        "fwd_pe":      _num("ForwardPE"),
+        "pe":          _num("peBasicExclExtraTTM", "peExclExtraTTM", "peTTM", "peNormalizedAnnual"),
+        "fwd_pe":      None,  # not in Finnhub's free /stock/metric response
         "industry_pe": INDUSTRY_PE_FALLBACK.get(ticker.upper()) or INDUSTRY_PE_FALLBACK["default"],
-        "peg":         _num("PEGRatio"),
-        "eps":         _num("EPS"),
-        "rev_growth":  _num("QuarterlyRevenueGrowthYOY"),
-        "margin":      _num("ProfitMargin"),
-        "roe":         _num("ReturnOnEquityTTM"),
-        "market_cap":  _num("MarketCapitalization"),
+        "peg":         None,  # not in Finnhub's free /stock/metric response
+        "eps":         _num("epsInclExtraItemsTTM", "epsExclExtraItemsTTM", "epsTTM"),
+        "rev_growth":  _num("revenueGrowthTTMYoy", "revenueGrowthQuarterlyYoy"),
+        "margin":      _num("netProfitMarginTTM", "netProfitMarginAnnual"),
+        "roe":         _num("roeTTM", "roeRfy"),
+        "de_ratio":    _num("totalDebt/totalEquityQuarterly", "totalDebt/totalEquityAnnual"),
+        "market_cap":  _mcap * 1e6 if _mcap is not None else None,
     }
 
 
 @st.cache_data(ttl=3600)
 def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
     """Fetch key fundamental metrics for stock tickers via yfinance, with
-    an Alpha Vantage fallback per-ticker when yfinance itself fails — capped
-    at _AV_BUDGET_PER_CYCLE calls per invocation so one batch yfinance
-    outage can't burn the whole day's Alpha Vantage quota in one go."""
+    a Finnhub fallback per-ticker when yfinance itself fails. No per-cycle
+    budget cap needed here (unlike the old Alpha Vantage integration) —
+    Finnhub's free tier is 60 calls/min with no daily cap, comfortably
+    covering every ticker in one cycle even if yfinance fails for all of
+    them."""
     result = {}
-    _av_budget = _AV_BUDGET_PER_CYCLE
-
-    def _av_fallback(ticker):
-        nonlocal _av_budget
-        if _av_budget <= 0:
-            return {}
-        _av_budget -= 1
-        return _fetch_fundamentals_alphavantage(ticker)
 
     for ticker in tickers:
         try:
@@ -3231,13 +3220,13 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
             try:
                 info = yf_obj.info
             except Exception as e:
-                _av = _av_fallback(ticker)
-                result[ticker] = _av if _av else {"_error": str(e)[:100]}
+                _fh = _fetch_fundamentals_finnhub(ticker)
+                result[ticker] = _fh if _fh else {"_error": str(e)[:100]}
                 continue
 
             if not info or len(info) < 5:
-                _av = _av_fallback(ticker)
-                result[ticker] = _av if _av else {"_error": "empty info dict"}
+                _fh = _fetch_fundamentals_finnhub(ticker)
+                result[ticker] = _fh if _fh else {"_error": "empty info dict"}
                 continue
 
             # Fall back to .info only for whichever piece fast_info couldn't provide
@@ -3304,8 +3293,8 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
                 "change_pct":  change_pct,
             }
         except Exception as e:
-            _av = _av_fallback(ticker)
-            result[ticker] = _av if _av else {"_error": str(e)[:100]}
+            _fh = _fetch_fundamentals_finnhub(ticker)
+            result[ticker] = _fh if _fh else {"_error": str(e)[:100]}
 
     # Same bug class the Crypto Health Monitor hit (see fetch_crypto_global's
     # docstring): st.cache_data only skips caching when the wrapped function
@@ -5139,8 +5128,8 @@ def main():
             scrolling=False,
         )
         st.markdown('<div style="margin-top:-2rem;"></div>', unsafe_allow_html=True)
-        _av_status = "Alpha Vantage 🔑" if _ALPHAVANTAGE_API_KEY else "Alpha Vantage ⚠"
-        st.caption(f"📡 yfinance · {_av_status}")
+        _fh_status = "Finnhub 🔑" if _FINNHUB_API_KEY else "Finnhub ⚠"
+        st.caption(f"📡 yfinance · {_fh_status}")
     else:
         st.caption("No stock holdings found.")
 
