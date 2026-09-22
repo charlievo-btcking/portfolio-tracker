@@ -3152,6 +3152,19 @@ def _fetch_fundamentals_finnhub(ticker: str) -> dict:
         print(f"[Stock Fundamentals] Finnhub fallback failed for {ticker}: {data}")
         return {}
 
+    # Temporary, targeted diagnostic (not a full dump) — Fwd P/E, PEG, and
+    # quarter-over-quarter revenue growth are still missing from this
+    # fallback because their real Finnhub field names aren't confirmed yet
+    # (no public test key to verify against beforehand). Logs only the keys
+    # that plausibly match, once, so the exact names can be read from
+    # Streamlit Cloud's logs and wired in for real instead of guessed.
+    _candidates = {k: v for k, v in metric.items()
+                   if any(term in k.lower() for term in ("forward", "peg", "quarter"))}
+    print(f"[Stock Fundamentals] Finnhub Fwd-PE/PEG/quarterly candidates for {ticker}: {_candidates}")
+    if "series" in data:
+        _series_keys = (list(data["series"].keys()) if isinstance(data.get("series"), dict) else data.get("series"))
+        print(f"[Stock Fundamentals] Finnhub 'series' top-level shape for {ticker}: {_series_keys}")
+
     def _num(*keys):
         for key in keys:
             v = metric.get(key)
@@ -3524,7 +3537,17 @@ def generate_fundamentals_table(fund: dict, holding_tickers: set = None, mag8_ti
         rev_html = '<br>'.join(parts) if parts else NA_SPAN
 
         margin_html = _rated_cell(margin, f"{margin*100:.1f}%", low_good=False, thresholds=(0.10, 0.20))[0] if margin is not None else NA_SPAN
-        de_html     = _rated_cell(de,     _fmt(de, ".2f"),        low_good=True,  thresholds=(0.5, 1.5))[0]  if de     is not None else NA_SPAN
+        # Bug found during a full formula audit: de (yfinance's debtToEquity)
+        # is already in percentage-point form (NVDA=16.97 meaning a D/E
+        # ratio of 0.1697, verified live) — same convention as its own
+        # display (_fmt shows "16.97" raw, no further scaling) — but the
+        # threshold was still (0.5, 1.5), a FRACTION-scale pair. Every real
+        # D/E value (typically 10-100+) blew past 1.5, so this always
+        # rendered red regardless of whether leverage was actually low or
+        # high. Thresholds rescaled ×100 to match: D/E ratio <=0.5 (i.e.
+        # <=50 in this convention) is conservative/green, <=1.5 (<=150) is
+        # moderate/yellow, above that is red.
+        de_html     = _rated_cell(de,     _fmt(de, ".2f"),        low_good=True,  thresholds=(50, 150))[0]  if de     is not None else NA_SPAN
         roe_html    = _rated_cell(roe,    f"{roe*100:.1f}%",      low_good=False, thresholds=(0.05, 0.15))[0] if roe    is not None else NA_SPAN
 
         if upside is not None:
