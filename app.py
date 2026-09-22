@@ -3209,6 +3209,19 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
             }
         except Exception as e:
             result[ticker] = {"_error": str(e)[:100]}
+
+    # Same bug class the Crypto Health Monitor hit (see fetch_crypto_global's
+    # docstring): st.cache_data only skips caching when the wrapped function
+    # RAISES — it doesn't know "every ticker got _error" is a failure, so a
+    # single bad yfinance stretch would otherwise get cached as "the
+    # answer" for the full 1h ttl, holding the WHOLE table blank for up to
+    # an hour even if yfinance recovers seconds later. Raise instead so the
+    # next rerun gets a fresh attempt, and main() falls back to
+    # _LAST_GOOD_FUNDAMENTALS in the meantime. A PARTIAL result (some
+    # tickers succeeded) is still returned/cached normally.
+    if tickers and all("_error" in v for v in result.values()):
+        raise RuntimeError("yfinance: every ticker in this batch failed")
+
     return result
 
 
@@ -4987,7 +5000,15 @@ def main():
             # granularity (matching both the 1-hour ttl and the "cache_hour"
             # param name) still busts the cache once an hour, on purpose.
             cache_bust = datetime.now().strftime("%Y-%m-%d-%H")
-            fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
+            try:
+                fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
+            except Exception:
+                # Every ticker failed and fetch_stock_fundamentals raised
+                # rather than let that get cached for the full hour (see
+                # its docstring) — placeholder entries here so the merge
+                # loop below still runs per-ticker and can backfill from
+                # _LAST_GOOD_FUNDAMENTALS.
+                fund_data = {t: {"_error": "batch fetch failed"} for t in all_fund_tickers}
             # Last-known-good fallback, same idea as the Crypto Health
             # Monitor's (see _LAST_GOOD_FUNDAMENTALS's comment): a ticker
             # that failed to fetch this cycle keeps showing its last real
