@@ -292,21 +292,6 @@ COINGECKO_HEADERS = {
 if _COINGECKO_API_KEY:
     COINGECKO_HEADERS["x-cg-demo-api-key"] = _COINGECKO_API_KEY
 
-# Alpha Vantage — used ONLY as a per-ticker fallback when yfinance's own
-# fundamentals fetch fails (see _fetch_fundamentals_alphavantage). The free
-# tier is 25 calls/day, 5/min TOTAL (verified via alphavantage.co's docs at
-# integration time) — nowhere near enough to be a primary source refreshed
-# hourly across a multi-ticker portfolio, so it's deliberately NOT wired
-# into the main yfinance fetch path. Same secrets/env pattern as
-# COINGECKO_API_KEY: add as a Streamlit Cloud secret named
-# ALPHAVANTAGE_API_KEY. No key set = fundamentals behave exactly as before
-# (yfinance only, "_error" shown on failure).
-try:
-    _ALPHAVANTAGE_API_KEY = st.secrets.get("ALPHAVANTAGE_API_KEY")
-except Exception:
-    _ALPHAVANTAGE_API_KEY = None
-_ALPHAVANTAGE_API_KEY = _ALPHAVANTAGE_API_KEY or os.environ.get("ALPHAVANTAGE_API_KEY")
-
 KNOWN_STOCKS = {"MSFT", "NVDA", "AAPL", "TSLA", "META", "AMZN",
                 "GOOGL", "GOOG", "AMD", "INTC", "CRM", "NFLX"}
 KNOWN_ETFS   = {"GLD", "IAU", "GDX", "GDXJ", "SPY", "QQQ", "VTI",
@@ -3123,72 +3108,9 @@ INDUSTRY_PE_FALLBACK = {
 MAG8_TICKERS = ["AAPL", "META", "AMZN", "GOOGL", "TSLA", "AVGO", "MSFT", "PLTR", "SPCX"]
 
 
-@st.cache_data(ttl=86400)  # 24h — see _ALPHAVANTAGE_API_KEY's docstring: the
-# free tier is only 25 calls/day TOTAL, so a per-ticker result is cached for
-# a full day once fetched. Fundamentals (P/E, EPS, margins...) don't swing
-# enough intraday for a day-old fallback value to be misleading.
-def _fetch_fundamentals_alphavantage(ticker: str) -> dict:
-    """Fallback fundamentals source, used ONLY when yfinance's own fetch for
-    this ticker has already failed. Returns {} (never raises) if no key is
-    configured, the ticker isn't found, or the call fails — callers treat
-    that identically to "no fallback available" and keep the original
-    yfinance error. Field names verified directly against Alpha Vantage's
-    OVERVIEW endpoint (curl with their public apikey=demo), not assumed:
-    no live price or debt/equity in this endpoint, so "upside" and
-    "de_ratio" stay unavailable here (None) rather than guessed."""
-    if not _ALPHAVANTAGE_API_KEY:
-        return {}
-    try:
-        resp = requests.get(
-            "https://www.alphavantage.co/query",
-            params={"function": "OVERVIEW", "symbol": ticker, "apikey": _ALPHAVANTAGE_API_KEY},
-            timeout=10,
-        )
-        data = resp.json()
-    except Exception:
-        return {}
-    if not data or "Symbol" not in data:
-        # Empty dict / a rate-limit "Note" or "Information" string instead
-        # of real fields both land here — either way, nothing usable.
-        # Logged to the server console (not the UI) so a real cause —
-        # daily/per-minute quota hit vs. something else — is checkable in
-        # Streamlit Cloud's log viewer instead of guessed at blind.
-        _reason = data.get("Note") or data.get("Information") or data or "empty response"
-        print(f"[Stock Fundamentals] Alpha Vantage fallback failed for {ticker}: {_reason}")
-        return {}
-
-    def _num(key):
-        v = data.get(key)
-        if v in (None, "", "None", "-"):
-            return None
-        try:
-            return float(v)
-        except (TypeError, ValueError):
-            return None
-
-    return {
-        "pe":          _num("PERatio"),
-        "fwd_pe":      _num("ForwardPE"),
-        # Same fallback chain the main yfinance path uses for "vs Industry"
-        # (INDUSTRY_PE_FALLBACK is a static local dict, not an API call —
-        # free to reuse here even though the rest of this data came from
-        # Alpha Vantage instead of yfinance).
-        "industry_pe": INDUSTRY_PE_FALLBACK.get(ticker.upper()) or INDUSTRY_PE_FALLBACK["default"],
-        "peg":         _num("PEGRatio"),
-        "eps":         _num("EPS"),
-        "rev_growth":  _num("QuarterlyRevenueGrowthYOY"),
-        "margin":      _num("ProfitMargin"),
-        "roe":         _num("ReturnOnEquityTTM"),
-        "market_cap":  _num("MarketCapitalization"),
-    }
-
-
 @st.cache_data(ttl=3600)
 def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
-    """Fetch key fundamental metrics for stock tickers via yfinance, with
-    an Alpha Vantage fallback per-ticker when yfinance itself fails (see
-    _fetch_fundamentals_alphavantage's docstring for why it's gated so
-    tightly — 25 calls/day total on the free tier)."""
+    """Fetch key fundamental metrics for stock tickers via yfinance."""
     result = {}
     for ticker in tickers:
         try:
@@ -3215,15 +3137,11 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
             try:
                 info = yf_obj.info
             except Exception as e:
-                print(f"[Stock Fundamentals] yfinance .info failed for {ticker}: {e}")
-                _av = _fetch_fundamentals_alphavantage(ticker)
-                result[ticker] = _av if _av else {"_error": str(e)[:100]}
+                result[ticker] = {"_error": str(e)[:100]}
                 continue
 
             if not info or len(info) < 5:
-                print(f"[Stock Fundamentals] yfinance .info empty for {ticker}")
-                _av = _fetch_fundamentals_alphavantage(ticker)
-                result[ticker] = _av if _av else {"_error": "empty info dict"}
+                result[ticker] = {"_error": "empty info dict"}
                 continue
 
             # Fall back to .info only for whichever piece fast_info couldn't provide
@@ -3290,9 +3208,7 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
                 "change_pct":  change_pct,
             }
         except Exception as e:
-            print(f"[Stock Fundamentals] unexpected error for {ticker}: {e}")
-            _av = _fetch_fundamentals_alphavantage(ticker)
-            result[ticker] = _av if _av else {"_error": str(e)[:100]}
+            result[ticker] = {"_error": str(e)[:100]}
     return result
 
 
@@ -3599,13 +3515,9 @@ CRYPTO_WATCHLIST = ["HYPE"]
 _LAST_GOOD_CRYPTO_GLOBAL = {}
 _LAST_GOOD_ATH = {}
 _LAST_GOOD_COIN_DATA = {}  # {ticker: {field: value}}
-# Same pattern, same reasoning, for Stock Fundamentals — added after a
-# multi-ticker yfinance outage on the deployed host ALSO exhausted Alpha
-# Vantage's 25-calls/day fallback quota in one go (many tickers failing in
-# the same cycle means many fallback calls fire in the same cycle), which
-# briefly made several rows show nothing at all instead of just falling
-# back to the OTHER source — this makes "neither source worked this
-# cycle" degrade to last-known-good instead of a blank row.
+# Same pattern, same reasoning, for Stock Fundamentals — a ticker yfinance
+# fails to fetch this cycle keeps showing its last real numbers instead of
+# a blank row.
 _LAST_GOOD_FUNDAMENTALS = {}  # {ticker: {field: value}}
 
 
@@ -5078,11 +4990,10 @@ def main():
             fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
             # Last-known-good fallback, same idea as the Crypto Health
             # Monitor's (see _LAST_GOOD_FUNDAMENTALS's comment): a ticker
-            # that failed BOTH yfinance and the Alpha Vantage fallback this
-            # cycle keeps showing its last real numbers instead of a blank
-            # row. A per-field merge, not a whole-ticker swap, so a ticker
-            # that got SOME fields (e.g. from Alpha Vantage) still gets the
-            # missing ones (e.g. de_ratio) backfilled if we have them.
+            # that failed to fetch this cycle keeps showing its last real
+            # numbers instead of a blank row. A per-field merge, not a
+            # whole-ticker swap, so a ticker that got SOME fields still
+            # gets the missing ones backfilled if we have them.
             for _tkr, _d in fund_data.items():
                 _last = _LAST_GOOD_FUNDAMENTALS.get(_tkr, {})
                 if "_error" in _d:
@@ -5110,8 +5021,7 @@ def main():
             scrolling=False,
         )
         st.markdown('<div style="margin-top:-2rem;"></div>', unsafe_allow_html=True)
-        _av_key_status = "Alpha Vantage 🔑" if _ALPHAVANTAGE_API_KEY else "Alpha Vantage ⚠"
-        st.caption(f"📡 yfinance · {_av_key_status}")
+        st.caption("📡 yfinance")
     else:
         st.caption("No stock holdings found.")
 
