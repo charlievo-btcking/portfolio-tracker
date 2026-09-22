@@ -2593,7 +2593,7 @@ def make_trade_record(ticker, action, qty, price_usd, date, strategy,
 def sidebar_editor(portfolio, prices):
     # Force reload button
     if st.sidebar.button("🔄 Reload from Google Sheet",
-                         width='stretch',
+                         use_container_width=True,
                          type="primary"):
         st.session_state.clear()
         st.cache_data.clear()
@@ -4830,7 +4830,7 @@ def main():
 """, unsafe_allow_html=True)
 
     # ── Fetch prices ──
-    # Narrow, equal-width columns + width='stretch' so both buttons fill
+    # Narrow, equal-width columns + use_container_width so both buttons fill
     # their column edge-to-edge — with gap="small" that leaves only the
     # column gutter between them, not empty in-column whitespace.
     col_spacer, col_privacy, col_btn = st.columns([6, 1, 1], gap="small")
@@ -4838,11 +4838,11 @@ def main():
         _privacy_on = st.session_state["privacy_mode"]
         if st.button("👁‍🗨 Show" if _privacy_on else "👁 Hide",
                      help="Toggle privacy mode (hide personal figures)",
-                     width='stretch'):
+                     use_container_width=True):
             st.session_state["privacy_mode"] = not _privacy_on
             st.rerun()
     with col_btn:
-        if st.button("↻ Refresh", width='stretch'):
+        if st.button("↻ Refresh", use_container_width=True):
             st.cache_data.clear()
             st.rerun()
 
@@ -5231,13 +5231,13 @@ def main():
         try:
             _cv_fig = cost_vs_value_chart(df)
             if _cv_fig:
-                st.plotly_chart(_cv_fig, width='stretch', key="alloc_cost_value_v1")
+                st.plotly_chart(_cv_fig, use_container_width=True, key="alloc_cost_value_v1")
         except Exception as e:
             st.caption(f"Cost vs Value error: {e}")
     with ch2:
         try:
             st.plotly_chart(waterfall_pnl_chart(df),
-                            width='stretch', key="alloc_wf_v2")
+                            use_container_width=True, key="alloc_wf_v2")
         except Exception as e:
             st.caption(f"Waterfall error: {e}")
 
@@ -5246,13 +5246,13 @@ def main():
     with ch3:
         try:
             st.plotly_chart(recovery_road_chart(df),
-                            width='stretch', key="alloc_recovery_v1")
+                            use_container_width=True, key="alloc_recovery_v1")
         except Exception as e:
             st.caption(f"Recovery road error: {e}")
     with ch4:
         try:
             st.plotly_chart(portfolio_heatmap(df),
-                            width='stretch', key="alloc_heatmap_v1")
+                            use_container_width=True, key="alloc_heatmap_v1")
         except Exception as e:
             st.caption(f"Heatmap error: {e}")
 
@@ -5261,14 +5261,14 @@ def main():
     with ch5:
         try:
             st.plotly_chart(risk_reward_chart(df, vol_data=_vol_data),
-                            width='stretch',
+                            use_container_width=True,
                             key="alloc_rr_v2")
         except Exception as e:
             st.caption(f"Risk/Reward error: {e}")
     with ch6:
         try:
             st.plotly_chart(risk_position_sizing_chart(df),
-                            width='stretch', key="alloc_risk_pos_v1")
+                            use_container_width=True, key="alloc_risk_pos_v1")
         except Exception as e:
             st.caption(f"Risk position chart error: {e}")
 
@@ -5289,12 +5289,12 @@ def main():
     with col_chart1:
         fig1 = pnl_line_chart(dates, portfolio_values, total_cost)
         if fig1:
-            st.plotly_chart(fig1, width='stretch')
+            st.plotly_chart(fig1, use_container_width=True)
 
     with col_chart2:
         fig2 = pct_return_chart(dates, portfolio_values, btc_data, sp500_data, gold_data)
         if fig2:
-            st.plotly_chart(fig2, width='stretch')
+            st.plotly_chart(fig2, use_container_width=True)
 
     # ── Auto-refresh ──
     auto = st.checkbox("⏱ Auto-refresh every 60 seconds", value=False)
