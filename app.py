@@ -3130,15 +3130,12 @@ def _fetch_fundamentals_finnhub(ticker: str) -> dict:
     that identically to "no fallback available" and keep the original
     yfinance error / last-known-good.
 
-    IMPORTANT: Finnhub has no public demo/sandbox key, unlike CoinGecko's
-    anonymous tier or Alpha Vantage's apikey=demo — field names below are
-    best-effort from Finnhub's documented /stock/metric conventions
-    (confirmed via their GitHub issues and third-party writeups: roeTTM,
-    roaTTM, totalDebt/totalEquityQuarterly are real), NOT independently
-    curl-verified against a live response the way CoinGecko/Alpha Vantage's
-    were. The raw response is logged server-side below specifically so any
-    wrong field name is immediately visible and fixable from the first
-    real deploy, instead of silently returning None forever."""
+    Field names (peBasicExclExtraTTM, epsInclExtraItemsTTM, roeTTM, etc.)
+    confirmed correct against a real response after deploy (Finnhub has no
+    public demo/sandbox key to verify against beforehand, unlike CoinGecko/
+    Alpha Vantage) — each still tries a couple of plausible variants as a
+    defensive fallback chain, kept even after verification since it costs
+    nothing and protects against Finnhub renaming a field later."""
     if not _FINNHUB_API_KEY:
         return {}
     try:
@@ -3154,10 +3151,6 @@ def _fetch_fundamentals_finnhub(ticker: str) -> dict:
     if not metric:
         print(f"[Stock Fundamentals] Finnhub fallback failed for {ticker}: {data}")
         return {}
-    # Logged once per successful call (not just on failure) until field
-    # names are confirmed correct against a real response — safe to remove
-    # once verified, but cheap enough to leave in for now.
-    print(f"[Stock Fundamentals] Finnhub raw metric keys for {ticker}: {sorted(metric.keys())}")
 
     def _num(*keys):
         for key in keys:
@@ -3563,15 +3556,15 @@ HEALTH_MONITOR_MAP = {
     # BTC-sized absolute number for everyone (BTC flows run ~100M/day,
     # LINK flows run ~1M/day — a fixed 100M threshold would never trigger
     # for LINK).
-    "IBIT": {"display": "BTC",  "coingecko_id": "bitcoin",   "binance_symbol": "BTCUSDT",  "sosovalue_index": "us-btc-spot", "flow_scale": 100},
-    "ETHA": {"display": "ETH",  "coingecko_id": "ethereum",  "binance_symbol": "ETHUSDT",  "sosovalue_index": "us-eth-spot", "flow_scale": 50},
-    "SOL":  {"display": "SOL",  "coingecko_id": "solana",    "binance_symbol": "SOLUSDT",  "sosovalue_index": "us-sol-spot", "flow_scale": 10},
-    "LINK": {"display": "LINK", "coingecko_id": "chainlink", "binance_symbol": "LINKUSDT", "sosovalue_index": "us-link-spot", "flow_scale": 1},
+    "IBIT": {"display": "BTC",  "coingecko_id": "bitcoin",   "binance_symbol": "BTCUSDT",  "flow_scale": 100},
+    "ETHA": {"display": "ETH",  "coingecko_id": "ethereum",  "binance_symbol": "ETHUSDT",  "flow_scale": 50},
+    "SOL":  {"display": "SOL",  "coingecko_id": "solana",    "binance_symbol": "SOLUSDT",  "flow_scale": 10},
+    "LINK": {"display": "LINK", "coingecko_id": "chainlink", "binance_symbol": "LINKUSDT", "flow_scale": 1},
     # flow_scale=5 (pivot 2.5M) calibrated against Farside's real /hyp/
     # data: ~3.9M average daily flow, ~108M max — sized between SOL (10)
     # and LINK's placeholder (1, never actually exercised since Farside
     # doesn't cover LINK at all).
-    "HYPE": {"display": "HYPE", "coingecko_id": "hyperliquid", "binance_symbol": "HYPEUSDT", "sosovalue_index": None, "flow_scale": 5},
+    "HYPE": {"display": "HYPE", "coingecko_id": "hyperliquid", "binance_symbol": "HYPEUSDT", "flow_scale": 5},
 }
 
 # Coins to show in the Crypto Health Monitor purely to WATCH — no portfolio
@@ -4558,9 +4551,6 @@ def main():
     }
     .section-title {
         font-size: 10px !important;
-    }
-    .desktop-only {
-        display: none !important;
     }
 }
 </style>
