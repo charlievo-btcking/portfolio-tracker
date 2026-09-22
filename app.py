@@ -757,14 +757,40 @@ def _ensure_yfinance_crumb_sane():
     fact, one failed ticker at a time. Checking for these known-bad
     shapes up front means a cycle that starts after the rate-limit window
     has passed can get a clean crumb on ticker #1 instead of #2 or #3."""
+    def _looks_poisoned(c):
+        return c is not None and (not isinstance(c, str) or "Too Many Requests" in c
+                                   or "<html>" in c.lower() or len(c) > 100)
+
     try:
         import yfinance.data as _yfdata
         _inst = _yfdata.YfData()
-        c = _inst._crumb
-        if c is not None and (not isinstance(c, str) or "Too Many Requests" in c or "<html>" in c.lower() or len(c) > 100):
-            print(f"[yfinance] Cached crumb looks poisoned ({c[:80]!r}...) — clearing before this fetch cycle")
+        if _looks_poisoned(_inst._crumb):
+            print(f"[yfinance] Cached crumb looks poisoned ({_inst._crumb[:80]!r}...) — clearing before this fetch cycle")
             _inst._crumb = None
             _inst._cookie = None
+
+        # Active warm-up, not just passive poison-checking: on a FRESH
+        # process (right after any redeploy — even one touching totally
+        # unrelated code, since any push restarts the whole app) _crumb
+        # starts as None, so the check above never even fires; the very
+        # first negotiation still has to happen somewhere, and if THAT
+        # specific attempt hits Yahoo's rate limit, every ticker in this
+        # first cycle falls through to the Finnhub fallback with no retry.
+        # A couple of short-spaced attempts here, before the ticker loop
+        # even starts, gives a redeploy's first cycle a real shot at a
+        # clean crumb instead of gambling on a single negotiation.
+        if _inst._crumb is None:
+            for _attempt in range(3):
+                try:
+                    _inst._get_cookie_and_crumb()
+                except Exception:
+                    pass
+                if _inst._crumb is not None and not _looks_poisoned(_inst._crumb):
+                    break
+                if _looks_poisoned(_inst._crumb):
+                    _inst._crumb = None
+                    _inst._cookie = None
+                time.sleep(1.5)
     except Exception:
         pass
 
