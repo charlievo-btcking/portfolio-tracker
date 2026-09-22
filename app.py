@@ -3940,7 +3940,13 @@ def fetch_etf_netflow() -> dict:
         # shape as /sol/ (Minimum/Maximum/Average/Total summary rows above
         # the dated rows, already handled by the is_date filter below).
     }
-    result = {"chainlink": {"value": None, "date": None}}  # no page yet — Farside doesn't cover LINK
+    # LINK DOES have real US spot ETFs now (Grayscale's converted trust,
+    # Dec 2025; Bitwise's CLNK on NYSE Arca, Jan 2026) — checked live, this
+    # isn't "no ETF exists" the way it used to be. Farside just hasn't
+    # added a tracking page for it yet (checked their nav + guessed common
+    # URL patterns — /link/, /chainlink/, /clnk/ — all 404 as of writing).
+    # Revisit if/when they add one.
+    result = {"chainlink": {"value": None, "date": None}}
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
