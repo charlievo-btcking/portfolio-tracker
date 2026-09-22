@@ -741,9 +741,38 @@ def _reset_yfinance_auth():
         pass
 
 
+def _ensure_yfinance_crumb_sane():
+    """Proactive companion to _reset_yfinance_auth — call once at the top
+    of a fetch cycle, before looping over tickers.
+
+    Confirmed directly against yfinance's source (YfData._get_crumb_basic):
+    when Yahoo 429s the crumb-issuing endpoint, yfinance sets
+    self._crumb = <the error response body> BEFORE raising — so the
+    singleton is left holding literal text like "Too Many Requests" (or an
+    HTML error page), not None. Every later call's cheap-reuse check is
+    only `if self._crumb is not None`, so that poisoned text gets reused
+    as a real crumb on every subsequent request for the rest of the
+    process's life, guaranteeing "Invalid Crumb" 401s from then on — this
+    is what the reactive per-exception reset was cleaning up AFTER the
+    fact, one failed ticker at a time. Checking for these known-bad
+    shapes up front means a cycle that starts after the rate-limit window
+    has passed can get a clean crumb on ticker #1 instead of #2 or #3."""
+    try:
+        import yfinance.data as _yfdata
+        _inst = _yfdata.YfData()
+        c = _inst._crumb
+        if c is not None and (not isinstance(c, str) or "Too Many Requests" in c or "<html>" in c.lower() or len(c) > 100):
+            print(f"[yfinance] Cached crumb looks poisoned ({c[:80]!r}...) — clearing before this fetch cycle")
+            _inst._crumb = None
+            _inst._cookie = None
+    except Exception:
+        pass
+
+
 @st.cache_data(ttl=300)
 def fetch_prices(tickers: tuple) -> dict:
     """Fetch stock/ETF prices via yfinance (one-by-one), crypto via CoinGecko."""
+    _ensure_yfinance_crumb_sane()
     prices = {}
 
     # --- Stocks & ETFs via yfinance (one by one to avoid batch parse failures) ---
@@ -3228,17 +3257,76 @@ def _fetch_fundamentals_finnhub(ticker: str) -> dict:
     # runs the other way: yfinance's own field is already percentage-points
     # (its renderer does NOT re-multiply), but Finnhub's is a plain ratio
     # (0.15 meaning 15%), so that one needs ×100 instead to match.
+    # 24h change: NOT in /stock/metric at all (it's a snapshot of ratios,
+    # not live quote data) — Finnhub's /quote endpoint is the standard,
+    # widely-documented source for this (c=current, pc=previous close),
+    # stable across virtually every Finnhub client/example seen, unlike
+    # the /stock/metric field names above which needed post-deploy
+    # correction. One extra call, well within the 60/min free-tier budget.
+    change_pct = None
+    try:
+        q = requests.get(
+            "https://finnhub.io/api/v1/quote",
+            params={"symbol": ticker, "token": _FINNHUB_API_KEY},
+            timeout=10,
+        ).json()
+        if isinstance(q, dict) and q.get("c") and q.get("pc"):
+            change_pct = (float(q["c"]) / float(q["pc"]) - 1) * 100
+    except Exception:
+        pass
+
+    # QoQ revenue growth: not a single ratio field anywhere in Finnhub's
+    # free tier — same as yfinance's own approach (fetch_stock_fundamentals'
+    # yfinance path pulls quarterly_financials and diffs the two latest
+    # quarters itself), computed here from /stock/financials' quarterly
+    # income statement rather than guessed as a single metric field.
+    rev_qoq = None
+    try:
+        fin = requests.get(
+            "https://finnhub.io/api/v1/stock/financials",
+            params={"symbol": ticker, "statement": "ic", "freq": "quarterly", "token": _FINNHUB_API_KEY},
+            timeout=10,
+        ).json()
+        reports = fin.get("financials") if isinstance(fin, dict) else None
+        if reports and len(reports) >= 2:
+            def _rev_from_report(r):
+                for key in ("revenue", "totalRevenue", "netSales", "salesRevenueNet"):
+                    if r.get(key) not in (None, ""):
+                        try:
+                            return float(r[key])
+                        except (TypeError, ValueError):
+                            continue
+                return None
+            r0, r1 = _rev_from_report(reports[0]), _rev_from_report(reports[1])
+            if r0 is not None and r1 not in (None, 0):
+                rev_qoq = (r0 - r1) / abs(r1) * 100
+            else:
+                print(f"[Stock Fundamentals] Finnhub quarterly income statement for {ticker} "
+                      f"has no recognizable revenue field — sample keys: {sorted(reports[0].keys())}")
+    except Exception:
+        pass
+
     return {
         "pe":          _num("peBasicExclExtraTTM", "peExclExtraTTM", "peTTM", "peNormalizedAnnual"),
-        "fwd_pe":      None,  # not in Finnhub's free /stock/metric response
+        # Forward P/E, PEG, and analyst price-target ("Analyst Upside") all
+        # depend on forward-looking analyst ESTIMATES data, not trailing
+        # company financials — that's a materially different (and usually
+        # separately paywalled) data product from almost every provider,
+        # free-tier Finnhub included. Left unavailable here rather than
+        # guessed at a field that's unlikely to exist on the free tier at
+        # all, vs. the fields above which just needed the right name.
+        "fwd_pe":      None,
         "industry_pe": INDUSTRY_PE_FALLBACK.get(ticker.upper()) or INDUSTRY_PE_FALLBACK["default"],
-        "peg":         None,  # not in Finnhub's free /stock/metric response
+        "peg":         None,
         "eps":         _num("epsInclExtraItemsTTM", "epsExclExtraItemsTTM", "epsTTM"),
         "rev_growth":  _rev_gr / 100 if _rev_gr is not None else None,
+        "rev_qoq":     rev_qoq,
         "margin":      _margin / 100 if _margin is not None else None,
         "roe":         _roe / 100 if _roe is not None else None,
         "de_ratio":    _de * 100 if _de is not None else None,
         "market_cap":  _mcap * 1e6 if _mcap is not None else None,
+        "upside":      None,  # see fwd_pe/peg comment — needs analyst estimates data
+        "change_pct":  change_pct,
     }
 
 
@@ -3250,6 +3338,7 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
     Finnhub's free tier is 60 calls/min with no daily cap, comfortably
     covering every ticker in one cycle even if yfinance fails for all of
     them."""
+    _ensure_yfinance_crumb_sane()
     result = {}
 
     for ticker in tickers:
@@ -4105,7 +4194,16 @@ def fetch_all_30d_vols() -> dict:
         "WLD":   "WLD-USD",
         "ONDO":  "ONDO-USD",
         "ROSE":  "ROSE-USD",
-        "PENGU": "PENGU-USD",
+        # PENGU removed — confirmed via live Streamlit Cloud logs that
+        # Yahoo has no "PENGU-USD" ticker at all ("No data found, symbol
+        # may be delisted"), same as HYPE-USD before it. Not currently
+        # held either, so this was unconditionally retrying and failing
+        # every hour (this function loops its whole TICKER_MAP regardless
+        # of current holdings) for a ticker nothing needs right now, purely
+        # generating log noise. If PENGU becomes a holding again, it'll
+        # need the same CoinGecko-fallback treatment HYPE already has —
+        # which requires adding it to HEALTH_MONITOR_MAP too, not just
+        # here (see fetch_all_30d_vols' CoinGecko fallback pass below).
         # ETFs (underlying crypto proxy)
         "BTC":   "BTC-USD",    # proxy for IBIT
         "ETH":   "ETH-USD",    # proxy for ETHA
