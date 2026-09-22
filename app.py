@@ -705,6 +705,42 @@ def save_portfolio(data: dict):
     st.session_state["_gsheet_reload"] = False
 
 # ─── Price fetching ───────────────────────────────────────────────────────────
+def _is_yfinance_crumb_error(exc) -> bool:
+    """Detect Yahoo's "Invalid Crumb" / 401 Unauthorized auth failure.
+
+    Found live in Streamlit Cloud logs: a wall of repeated identical 401s
+    across EVERY ticker in the same cycle — not independent per-ticker
+    flakiness. Root cause (confirmed against yfinance's own source):
+    yfinance caches its auth crumb/cookie in a process-wide singleton
+    (yfinance.data.YfData, built on SingletonMeta). Once that crumb goes
+    stale — Yahoo invalidates it, or the very first negotiation after a
+    redeploy hits a transient hiccup — EVERY subsequent yfinance call in
+    that process fails identically, forever, until the process restarts.
+    This is very likely the real explanation behind months of "yfinance
+    works, then suddenly every ticker fails at once for the rest of the
+    session" reports throughout this app's history."""
+    msg = str(exc).lower()
+    return "crumb" in msg or "unauthorized" in msg or "401" in msg
+
+
+def _reset_yfinance_auth():
+    """Clear yfinance's cached crumb/cookie so the NEXT call renegotiates
+    fresh instead of repeating the same stale 401 for the rest of this
+    process's life (see _is_yfinance_crumb_error). Best-effort — yfinance
+    doesn't publish this as a supported API, so if a future yfinance
+    version renames/removes these internals, this just becomes a no-op
+    rather than breaking anything."""
+    try:
+        import yfinance.data as _yfdata
+        _inst = _yfdata.YfData()
+        if _inst._crumb is not None:  # only log when there was actually something to clear
+            print("[yfinance] Detected Invalid Crumb / 401 — resetting cached auth crumb/cookie")
+        _inst._crumb = None
+        _inst._cookie = None
+    except Exception:
+        pass
+
+
 @st.cache_data(ttl=300)
 def fetch_prices(tickers: tuple) -> dict:
     """Fetch stock/ETF prices via yfinance (one-by-one), crypto via CoinGecko."""
@@ -728,8 +764,9 @@ def fetch_prices(tickers: tuple) -> dict:
                 if last_price > 0:
                     prices[ticker] = last_price
                     fetched = True
-        except Exception:
-            pass
+        except Exception as e:
+            if _is_yfinance_crumb_error(e):
+                _reset_yfinance_auth()
         # Fallback: fast_info
         if not fetched:
             try:
@@ -737,8 +774,9 @@ def fetch_prices(tickers: tuple) -> dict:
                 last_price = float(fi.last_price or 0)
                 if last_price > 0:
                     prices[ticker] = last_price
-            except Exception:
-                pass
+            except Exception as e:
+                if _is_yfinance_crumb_error(e):
+                    _reset_yfinance_auth()
 
     # --- Crypto via CoinGecko (primary) with rate limit handling ---
     cg_ids = {k: v for k, v in COINGECKO_MAP.items() if k in tickers}
@@ -3232,13 +3270,17 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
                     market_cap = float(_mcap)
                 if current_price > 0 and _prev_close > 0:
                     change_pct = (current_price / _prev_close - 1) * 100
-            except Exception:
+            except Exception as e:
                 current_price = 0
+                if _is_yfinance_crumb_error(e):
+                    _reset_yfinance_auth()
 
             # Get .info with error capture
             try:
                 info = yf_obj.info
             except Exception as e:
+                if _is_yfinance_crumb_error(e):
+                    _reset_yfinance_auth()
                 _fh = _fetch_fundamentals_finnhub(ticker)
                 result[ticker] = _fh if _fh else {"_error": str(e)[:100]}
                 continue
@@ -3312,6 +3354,8 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
                 "change_pct":  change_pct,
             }
         except Exception as e:
+            if _is_yfinance_crumb_error(e):
+                _reset_yfinance_auth()
             _fh = _fetch_fundamentals_finnhub(ticker)
             result[ticker] = _fh if _fh else {"_error": str(e)[:100]}
 
