@@ -978,6 +978,37 @@ def fetch_prices_1d(holdings_tuple) -> dict:
             except Exception:
                 time.sleep(0.5)
                 continue
+
+        # Fallback: CoinGecko market_chart for crypto if yfinance failed —
+        # same pattern fetch_prices_7d already uses. Found missing here via
+        # a real ticker (PENGU) that has no Yahoo listing at all ("No data
+        # found, symbol may be delisted") — every yfinance attempt above
+        # was guaranteed to fail regardless of retry count, and with no
+        # fallback at all, this ticker's contribution to yesterday's total
+        # was silently defaulting to $0 downstream (see the 24h-change calc
+        # in main(), which has its own fix for the same root cause).
+        if ticker not in prices_1d and htype == "crypto":
+            cg_id = COINGECKO_MAP.get(ticker)
+            if cg_id:
+                for _attempt in range(3):
+                    try:
+                        resp = requests.get(
+                            f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart"
+                            f"?vs_currency=usd&days=5&interval=daily",
+                            timeout=10,
+                            headers=COINGECKO_HEADERS,
+                        )
+                        if resp.status_code == 429:
+                            time.sleep(2 ** _attempt)
+                            continue
+                        chart = resp.json()
+                        prices_list = chart.get("prices", [])
+                        if len(prices_list) >= 2:
+                            prices_1d[ticker] = float(prices_list[-2][1])
+                        break
+                    except Exception:
+                        time.sleep(1)
+                        continue
     return prices_1d
 
 
@@ -1903,21 +1934,49 @@ def fetch_historical_pnl(holdings_json: str, usdcad: float, _bust: str = ""):
         }
         yf_ticker = TICKER_MAP.get(ticker, ticker)
 
+        close = None
         try:
             data = yf.download(yf_ticker, period="35d",
                                interval="1d", progress=False, auto_adjust=True)
-            if data.empty:
-                continue
-            close = data["Close"].squeeze()
-            if dates is None:
-                dates = close.index
-                portfolio_values = close * qty
-            else:
-                common = dates.intersection(close.index)
-                dates = common
-                portfolio_values = portfolio_values.loc[common] + close.loc[common] * qty
+            if not data.empty:
+                close = data["Close"].squeeze()
         except Exception:
+            pass
+
+        # Fallback: CoinGecko market_chart for crypto if yfinance had
+        # nothing at all — same reasoning as fetch_prices_1d/_7d's fallback
+        # (found via a real ticker, PENGU, with no Yahoo listing at all).
+        # Without this, that position was silently excluded from the WHOLE
+        # historical value line, understating the portfolio's true value
+        # on every date in the chart, not just recent ones.
+        if close is None and h["type"] == "crypto":
+            cg_id = COINGECKO_MAP.get(ticker)
+            if cg_id:
+                try:
+                    resp = requests.get(
+                        f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart"
+                        f"?vs_currency=usd&days=35&interval=daily",
+                        timeout=10,
+                        headers=COINGECKO_HEADERS,
+                    )
+                    prices_list = resp.json().get("prices", [])
+                    if len(prices_list) >= 2:
+                        idx = pd.to_datetime([p[0] for p in prices_list], unit="ms").normalize()
+                        close = pd.Series([p[1] for p in prices_list], index=idx)
+                        close = close[~close.index.duplicated(keep="last")]
+                except Exception:
+                    pass
+
+        if close is None:
             continue
+
+        if dates is None:
+            dates = close.index
+            portfolio_values = close * qty
+        else:
+            common = dates.intersection(close.index)
+            dates = common
+            portfolio_values = portfolio_values.loc[common] + close.loc[common] * qty
 
     cash_usd = sum(h["qty"] for h in holdings if h["type"] == "cash")
     if portfolio_values is not None:
@@ -4816,9 +4875,19 @@ def main():
         tuple((h["ticker"], h["type"]) for h in portfolio["holdings"])
     )
 
-    # Calculate 24h portfolio value change
+    # Calculate 24h portfolio value change. A ticker with no yesterday-price
+    # (yfinance AND CoinGecko both failed — genuinely happened for a
+    # delisted-from-Yahoo ticker with no CoinGecko fallback path, e.g. the
+    # PENGU spam seen in Streamlit Cloud logs) used to fall back to `0`,
+    # which made the 24h badge look like that ENTIRE position evaporated
+    # overnight. Falls back to TODAY's value instead — same on both sides
+    # of the comparison, so a genuinely missing data point is neutral
+    # (no fake swing) rather than corrupting the result, same principle
+    # calc_7d_pnl already uses (skip proportionally, don't zero-fill).
+    _today_value_by_ticker = dict(zip(df["ticker"], df["value_usd"]))
     total_usd_1d = sum(
-        prices_1d.get(h["ticker"], 0) * h["qty"]
+        (prices_1d[h["ticker"]] * h["qty"]) if h["ticker"] in prices_1d
+        else _today_value_by_ticker.get(h["ticker"], 0)
         for h in portfolio["holdings"]
         if h["type"] != "cash"
     )
