@@ -3163,17 +3163,30 @@ def _fetch_fundamentals_finnhub(ticker: str) -> dict:
                 continue
         return None
 
-    _mcap = _num("marketCapitalization")  # Finnhub reports this in millions USD
+    _mcap    = _num("marketCapitalization")  # Finnhub reports this in millions USD
+    _margin  = _num("netProfitMarginTTM", "netProfitMarginAnnual")
+    _roe     = _num("roeTTM", "roeRfy")
+    _rev_gr  = _num("revenueGrowthTTMYoy", "revenueGrowthQuarterlyYoy")
+    _de      = _num("totalDebt/totalEquityQuarterly", "totalDebt/totalEquityAnnual")
+    # Unit mismatch caught after deploy (margin/ROE/growth were rendering as
+    # e.g. 6366.0% instead of 63.7%): Finnhub reports margin/ROE/growth
+    # metrics as whole percentage points (63.66 meaning 63.66%), but the
+    # table's rendering code expects yfinance's convention for these same
+    # fields — a 0-1 FRACTION that IT multiplies by 100 for display. Divide
+    # here so both sources land in the same fraction convention. debtToEquity
+    # runs the other way: yfinance's own field is already percentage-points
+    # (its renderer does NOT re-multiply), but Finnhub's is a plain ratio
+    # (0.15 meaning 15%), so that one needs ×100 instead to match.
     return {
         "pe":          _num("peBasicExclExtraTTM", "peExclExtraTTM", "peTTM", "peNormalizedAnnual"),
         "fwd_pe":      None,  # not in Finnhub's free /stock/metric response
         "industry_pe": INDUSTRY_PE_FALLBACK.get(ticker.upper()) or INDUSTRY_PE_FALLBACK["default"],
         "peg":         None,  # not in Finnhub's free /stock/metric response
         "eps":         _num("epsInclExtraItemsTTM", "epsExclExtraItemsTTM", "epsTTM"),
-        "rev_growth":  _num("revenueGrowthTTMYoy", "revenueGrowthQuarterlyYoy"),
-        "margin":      _num("netProfitMarginTTM", "netProfitMarginAnnual"),
-        "roe":         _num("roeTTM", "roeRfy"),
-        "de_ratio":    _num("totalDebt/totalEquityQuarterly", "totalDebt/totalEquityAnnual"),
+        "rev_growth":  _rev_gr / 100 if _rev_gr is not None else None,
+        "margin":      _margin / 100 if _margin is not None else None,
+        "roe":         _roe / 100 if _roe is not None else None,
+        "de_ratio":    _de * 100 if _de is not None else None,
         "market_cap":  _mcap * 1e6 if _mcap is not None else None,
     }
 
