@@ -3494,11 +3494,23 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
                            or INDUSTRY_PE_FALLBACK.get(ticker.upper())
                            or INDUSTRY_PE_FALLBACK["default"])
 
-            # QoQ revenue growth from quarterly financials
+            # QoQ revenue growth from quarterly financials. Found via a
+            # real ticker (AMZN): Yahoo's most-recent-quarter column can be
+            # NaN — not missing/absent, an actual NaN value sitting in
+            # position 0 (confirmed live: AMZN's 2026-06-30 column was NaN
+            # while every older column had a real number) — presumably a
+            # reporting-lag placeholder Yahoo hasn't backfilled yet. Blindly
+            # comparing iloc[0] vs iloc[1] silently produced NaN (not an
+            # exception, so this wasn't being caught before), which
+            # _safe_num() correctly later converts to None — meaning the
+            # QoQ badge simply vanishes with no error anywhere. Dropping
+            # NaNs first and comparing the two most recent REAL values
+            # makes this robust against Yahoo's occasional not-yet-
+            # populated latest quarter for any ticker, not just AMZN.
             qoq = None
             try:
                 qf       = yf_obj.quarterly_financials
-                revenues = qf.loc["Total Revenue"]
+                revenues = qf.loc["Total Revenue"].dropna()
                 if len(revenues) >= 2:
                     qoq = (revenues.iloc[0] - revenues.iloc[1]) / abs(revenues.iloc[1]) * 100
             except Exception:
