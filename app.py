@@ -2272,7 +2272,7 @@ def generate_holdings_table(display_df, df):
         f'<tr style="background:linear-gradient(135deg,#1a1a1a,#222);border-bottom:2px solid #f7931a;">'
         f'<th style="{TH_LEFT}">Asset</th>'
         f'<th style="{TH}">Price (USD)</th>'
-        f'<th style="{TH}">24h %</th>'
+        f'<th style="{TH_SORT}" data-sortable="true">24h %</th>'
         f'<th style="{TH}">Qty</th>'
         f'<th style="{TH}">AVG Price (USD)</th>'
         f'<th style="{TH_SORT}" data-sortable="true">Total Cost (USD)</th>'
@@ -2408,7 +2408,8 @@ def generate_holdings_table(display_df, df):
                 const match = text.match(/[+-]?[\\d,]+\\.?\\d*/);
                 return match ? parseFloat(match[0].replace(/,/g, '')) : 0;
             } else if (headerText.includes('%')) {
-                return parseFloat(text.replace('%', ''));
+                const pct = parseFloat(text.replace('%', ''));
+                return isNaN(pct) ? 0 : pct;
             }
             return 0;
         }
