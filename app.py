@@ -2272,6 +2272,7 @@ def generate_holdings_table(display_df, df):
         f'<tr style="background:linear-gradient(135deg,#1a1a1a,#222);border-bottom:2px solid #f7931a;">'
         f'<th style="{TH_LEFT}">Asset</th>'
         f'<th style="{TH}">Price (USD)</th>'
+        f'<th style="{TH}">24h %</th>'
         f'<th style="{TH}">Qty</th>'
         f'<th style="{TH}">AVG Price (USD)</th>'
         f'<th style="{TH_SORT}" data-sortable="true">Total Cost (USD)</th>'
@@ -2304,6 +2305,14 @@ def generate_holdings_table(display_df, df):
         target1   = o["target_pct"]
         target2   = o.get("target_pct_2", 0)
         target3   = o.get("target_pct_3", 0)
+        chg_1d    = _safe_num(o.get("chg_1d_pct"))
+
+        if chg_1d is None:
+            chg_1d_html = '<span style="color:#444444;">—</span>'
+        else:
+            _c_color = mask_color("#00d4aa" if chg_1d >= 0 else "#ff6b35")
+            _c_sign  = "+" if chg_1d >= 0 else ""
+            chg_1d_html = f'<span style="color:{_c_color};font-weight:600;">{mask(f"{_c_sign}{chg_1d:.1f}%")}</span>'
 
         # Colored type dot
         dc  = DOT_COLOR.get(atype, "#888888")
@@ -2316,6 +2325,7 @@ def generate_holdings_table(display_df, df):
             html += (
                 f'<tr class="holdings-row" style="background-color:#1a1510 !important;border-top:2px solid #333333;" data-original-index="{row_index}">'
                 f'<td style="padding:12px;color:#f7931a;font-weight:700;font-family:\'IBM Plex Mono\',monospace;">{dot}{row["Asset"]}</td>'
+                f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
@@ -2363,6 +2373,7 @@ def generate_holdings_table(display_df, df):
                 f'<tr class="holdings-row" style="background:{row_bg};transition:background 0.15s ease;" data-original-index="{row_index}">'
                 f'<td style="padding:12px;border-bottom:1px solid #1e1e1e;font-weight:700;font-size:13px;color:#ffffff;">{dot}{row["Asset"]}</td>'
                 f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{row["Price (USD)"]}</td>'
+                f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;">{chg_1d_html}</td>'
                 f'<td style="{TD}">{mask(row["Qty"])}</td>'
                 f'<td style="{TD}">{mask(row["AVG Price (USD)"])}</td>'
                 f'<td style="{TD}">{mask(row["Total Cost (USD)"])}</td>'
@@ -4911,6 +4922,17 @@ def main():
 
     prices_1d = fetch_prices_1d(
         tuple((h["ticker"], h["type"]) for h in portfolio["holdings"])
+    )
+
+    # Per-ticker 24h % price change for the Holdings table's "24h %" column
+    # — reuses prices_1d (already fetched for the portfolio-wide 24h change
+    # below, CoinGecko-backed fallback included) rather than a new request.
+    # None (renders as "—") for cash, or any ticker prices_1d couldn't get
+    # a yesterday-price for at all.
+    df["chg_1d_pct"] = df.apply(
+        lambda r: ((r["price_usd"] / prices_1d[r["ticker"]] - 1) * 100)
+                   if r["ticker"] in prices_1d and prices_1d[r["ticker"]] > 0 else None,
+        axis=1,
     )
 
     # Calculate 24h portfolio value change. A ticker with no yesterday-price
