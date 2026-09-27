@@ -3843,6 +3843,12 @@ HEALTH_MONITOR_MAP = {
     # and LINK's placeholder (1, never actually exercised since Farside
     # doesn't cover LINK at all).
     "HYPE": {"display": "HYPE", "coingecko_id": "hyperliquid", "binance_symbol": "HYPEUSDT", "flow_scale": 5},
+    # ONDO/WLD/ENA have no spot ETF (fetch_etf_netflow's `pages` dict has no
+    # entry for them, so ETF Netflow renders as "—" for these rows) — kept
+    # simple rather than guessing a flow_scale that's never exercised.
+    "ONDO": {"display": "ONDO", "coingecko_id": "ondo-finance",   "binance_symbol": "ONDOUSDT", "flow_scale": 1},
+    "WLD":  {"display": "WLD",  "coingecko_id": "worldcoin-wld",  "binance_symbol": "WLDUSDT",  "flow_scale": 1},
+    "ENA":  {"display": "ENA",  "coingecko_id": "ethena",         "binance_symbol": "ENAUSDT",  "flow_scale": 1},
 }
 
 # Coins to show in the Crypto Health Monitor purely to WATCH — no portfolio
@@ -4472,7 +4478,16 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
         html += f'  <td {sb_l if i == 0 else sb_r}>{sub}</td>\n'
     html += '</tr>\n</thead>\n<tbody>\n'
 
-    for idx, (holding_ticker, d) in enumerate(coin_data.items()):
+    # Ordered by market cap (rank #1 = biggest, first) rather than
+    # HEALTH_MONITOR_MAP's fixed dict order — keeps the table correctly
+    # sorted as new coins are added or ranks shift, instead of needing a
+    # manual reorder each time. A coin whose rank fetch failed sorts last.
+    sorted_coin_data = sorted(
+        coin_data.items(),
+        key=lambda kv: kv[1].get("mcap_rank") or float("inf"),
+    )
+
+    for idx, (holding_ticker, d) in enumerate(sorted_coin_data):
         row_bg  = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
         td_base = f"{CB} background:{row_bg}; color:#1a1a1a;"
         td_r    = f'style="{td_base} text-align:right;"'
