@@ -4135,8 +4135,17 @@ def fetch_all_ath() -> dict:
     # sleep: a failed/rate-limited coin just falls through to None and the
     # loop moves on immediately, so the budget stretches across all 4
     # instead of being spent on retrying the first ones that struggle.
-    _ath_deadline = time.monotonic() + 45
+    # Budget scales with how many coins are monitored — was a flat 45s
+    # tuned for ~4-5 coins; with 8+ now, that same flat budget would starve
+    # whichever coins land at the end of the loop on any batch failure.
+    _ath_deadline = time.monotonic() + max(45, 7 * len(HEALTH_MONITOR_MAP))
     all_entries = list(HEALTH_MONITOR_MAP.values())
+    # Coins with no last-known-good ATH value yet (brand new to the map)
+    # go FIRST: an established coin that gets cut off by the deadline still
+    # has _LAST_GOOD_ATH to fall back on (see main()), but a coin that's
+    # never been fetched successfully has nothing — being last in a shared,
+    # bounded budget silently meant "always blank on any bad day" for it.
+    all_entries.sort(key=lambda e: e["coingecko_id"] in _LAST_GOOD_ATH)
     for entry in all_entries:
         cg_id = entry["coingecko_id"]
         if result.get(cg_id) is not None:
