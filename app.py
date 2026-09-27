@@ -3158,6 +3158,8 @@ def sidebar_editor(portfolio, prices):
                 st.error("Enter a ticker.")
             elif not live_price:
                 st.error("❌ Ticker not found — cannot add.")
+            elif new_qty <= 0 or new_total_cost <= 0:
+                st.error("Enter a Quantity and Total Cost greater than 0.")
             else:
                 # Load fresh data to avoid overwriting unsaved changes to other holdings
                 fresh = load_portfolio()
@@ -3179,14 +3181,23 @@ def sidebar_editor(portfolio, prices):
                         )
                         st.stop()
 
-                # Persist CoinGecko mapping so fetch_prices() works for new crypto
+                # Persist CoinGecko mapping so fetch_prices() works for new crypto.
+                # Setting COINGECKO_MAP here only covers the CURRENT process —
+                # it's rebuilt from scratch (just the static seed dict) on every
+                # restart/redeploy. The "coingecko_id" field on the holding
+                # itself is what actually survives: save_portfolio() writes it
+                # to the GSheet's "coingecko_id" column, and _load_and_fix_local
+                # / load_from_gsheet re-populate COINGECKO_MAP from it on load.
+                # Without it, any newly-added coin NOT already in the static
+                # seed dict would lose price-fetching after the next redeploy —
+                # fetch_prices() would then misroute its ticker to yfinance.
                 if cg_id:
                     COINGECKO_MAP[new_asset] = cg_id
                 fresh["holdings"].append({
                     "name": new_asset, "ticker": new_asset, "type": new_type,
                     "qty": new_qty, "acb_usd": new_acb,
                     "target_pct": new_tgt, "target_pct_2": new_tgt2, "target_pct_3": new_tgt3,
-                    "fixed_pct": new_fixed,
+                    "fixed_pct": new_fixed, "coingecko_id": cg_id or "",
                 })
 
                 # Deduct buy cost from CASH — only when funded from CASH
@@ -3227,13 +3238,19 @@ def sidebar_editor(portfolio, prices):
 # ─── Universal ticker price lookup ──────────────────────────────────────────
 def fetch_single_price(ticker: str, asset_type: str = "stock") -> tuple:
     """Returns (price, source, cg_id).
-    Strict routing: stocks → yfinance only; crypto → CoinGecko only.
+    Strict routing: stocks/ETFs → yfinance only; crypto → CoinGecko only.
+    ETFs trade on real exchanges same as stocks (GLD, IBIT, SPY, ...) — they
+    were previously falling through to the CoinGecko branch below since only
+    "stock" was checked, which could silently match an unrelated coin (or a
+    thinly-traded tokenized-stock wrapper) with a similar ticker/name instead
+    of the real exchange price, and would even persist that wrong mapping
+    into COINGECKO_MAP for every future price refresh.
     """
     t = ticker.strip().upper()
     if not t:
         return 0.0, "not_found", None
 
-    if asset_type == "stock":
+    if asset_type in ("stock", "etf"):
         try:
             p = float(yf.Ticker(t).fast_info.last_price)
             if p and p > 0:
