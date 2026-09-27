@@ -4110,6 +4110,7 @@ def fetch_all_ath() -> dict:
                         "rank":        coin.get("market_cap_rank"),
                         "circ_supply": coin.get("circulating_supply"),
                         "max_supply":  coin.get("max_supply"),
+                        "vol_24h":     coin.get("total_volume"),
                     }
             # Check if all coins returned
             all_ids_list = [e["coingecko_id"] for e in HEALTH_MONITOR_MAP.values()]
@@ -4156,6 +4157,8 @@ def fetch_all_ath() -> dict:
                 ath_val = ath_val.get("usd") if isinstance(ath_val, dict) else ath_val
                 ath_date = md.get("ath_date", {})
                 ath_date = ath_date.get("usd") if isinstance(ath_date, dict) else ath_date
+                vol_24h = md.get("total_volume", {})
+                vol_24h = vol_24h.get("usd") if isinstance(vol_24h, dict) else vol_24h
                 if ath_val is not None:
                     result[cg_id] = {
                         "ath_pct":     ath_val,
@@ -4163,6 +4166,7 @@ def fetch_all_ath() -> dict:
                         "rank":        md.get("market_cap_rank"),
                         "circ_supply": md.get("circulating_supply"),
                         "max_supply":  md.get("max_supply"),
+                        "vol_24h":     vol_24h,
                     }
         except Exception:
             pass
@@ -4398,6 +4402,7 @@ def fetch_crypto_health(holdings_tickers: tuple, ath_data: str, vol_data: str) -
         d["mcap_rank"]   = _ath_entry.get("rank")
         d["circ_supply"] = _ath_entry.get("circ_supply")
         d["max_supply"]  = _ath_entry.get("max_supply")
+        d["vol_24h"]     = _ath_entry.get("vol_24h")
         d["vol_30d"]     = vol.get(entry["display"])
         result[holding_ticker] = d
     return result
@@ -4421,7 +4426,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
     headers = [
         ("Asset",        ""),
         ("Funding Rate", "Perp rate/8h"),
-        ("OI Change",    "24h OI delta"),
+        ("24h Volume",   "Total USD traded"),
         ("Long/Short",   "ratio · >1 long · <1 short"),
         ("ETF Netflow",  "Daily USD flow (M)"),
         ("From ATH",     "vs All-Time High"),
@@ -4476,6 +4481,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
         display    = d.get("display", holding_ticker)
         fr         = d.get("funding_rate")
         oi_chg     = d.get("oi_change")
+        vol_24h    = d.get("vol_24h")
         etf_flow   = d.get("etf_netflow")
         etf_date   = d.get("etf_netflow_date")
         ath        = d.get("ath_change")
@@ -4510,16 +4516,17 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
         else:
             fr_html = NA
 
-        # OI change
-        if oi_chg is not None:
-            if oi_chg > 3:    obg, ofg = "#d4f5ee", "#007a5e"
-            elif oi_chg > 0:  obg, ofg = "#e8f9f4", "#007a5e"
-            elif oi_chg > -3: obg, ofg = "#fff8cc", "#8a6d00"
-            else:             obg, ofg = "#ffe0d4", "#cc3300"
-            s = "+" if oi_chg > 0 else ""
-            oi_html = _health_badge(f"{s}{oi_chg:.2f}%", obg, ofg) + _trend_arrow(oi_chg, _prev.get("oi_change"), 0.3)
+        # 24h Volume — informational (like CoinGecko's own volume column),
+        # not a directional signal the way OI change was, so one neutral
+        # badge instead of red/green thresholds.
+        if vol_24h is not None:
+            if vol_24h >= 1e9:      vol24_str = f"${vol_24h/1e9:.2f}B"
+            elif vol_24h >= 1e6:    vol24_str = f"${vol_24h/1e6:.1f}M"
+            elif vol_24h >= 1e3:    vol24_str = f"${vol_24h/1e3:.1f}K"
+            else:                   vol24_str = f"${vol_24h:.0f}"
+            vol24_html = _health_badge(vol24_str, "#f0f0f0", "#333333")
         else:
-            oi_html = NA
+            vol24_html = NA
 
         # Long/Short ratio
         ls        = d.get("ls_ratio")
@@ -4751,7 +4758,7 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
         html += (f'<tr>'
                  f'<td {td_l}>{label}</td>'
                  f'<td {td_r}>{fr_html}</td>'
-                 f'<td {td_r}>{oi_html}</td>'
+                 f'<td {td_r}>{vol24_html}</td>'
                  f'<td {td_r}>{ls_html}</td>'
                  f'<td {td_r}>{etf_html}</td>'
                  f'<td {td_r}>{ath_html}</td>'
