@@ -1112,7 +1112,13 @@ def build_holdings_df(holdings, prices, usdcad):
 
     df = pd.DataFrame(rows)
     total_usd = df["value_usd"].sum()
+    total_cost_usd = df["cost_usd"].sum()
     df["alloc_pct"] = (df["value_usd"] / total_usd * 100).round(2) if total_usd > 0 else 0
+    # Cost-basis weight: what share of the money actually PUT IN went to
+    # this asset, vs. alloc_pct which is share of what it's worth NOW.
+    # The gap between the two is how much a position's relative weight has
+    # drifted purely from price performance rather than new buys/sells.
+    df["cost_alloc_pct"] = (df["cost_usd"] / total_cost_usd * 100).round(2) if total_cost_usd > 0 else 0
     df["drift_pct"] = (df["alloc_pct"] - df["fixed_pct"]).round(2)
 
     # Alert threshold: ±10pp for stocks, ±50pp for crypto
@@ -2276,10 +2282,11 @@ def generate_holdings_table(display_df, df):
         f'<th style="{TH}">Qty</th>'
         f'<th style="{TH}">AVG Price (USD)</th>'
         f'<th style="{TH_SORT}" data-sortable="true">Total Cost (USD)</th>'
+        f'<th style="{TH_SORT}" data-sortable="true">Cost %</th>'
         f'<th style="{TH_SORT}" data-sortable="true">Value (USD)</th>'
         f'<th style="{TH_SORT}" data-sortable="true">Value (CAD)</th>'
-        f'<th style="{TH_SORT}" data-sortable="true">P&amp;L (USD)</th>'
         f'<th style="{TH_SORT}" data-sortable="true">Actual %</th>'
+        f'<th style="{TH_SORT}" data-sortable="true">P&amp;L (USD)</th>'
         f'<th style="{TH}">Target 1</th>'
         f'<th style="{TH}">Target 2</th>'
         f'<th style="{TH}">Target 3</th>'
@@ -2302,6 +2309,7 @@ def generate_holdings_table(display_df, df):
         gain_usd  = o["gain_usd"]
         gain_pct  = o["gain_pct"]
         alloc_pct = o["alloc_pct"]
+        cost_alloc_pct = o["cost_alloc_pct"]
         target1   = o["target_pct"]
         target2   = o.get("target_pct_2", 0)
         target3   = o.get("target_pct_3", 0)
@@ -2330,10 +2338,11 @@ def generate_holdings_table(display_df, df):
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
+                f'<td style="{CASH_PCT}">{mask(f"{cost_alloc_pct:.1f}%")}</td>'
                 f'<td style="padding:12px;text-align:right;color:#ffffff;font-weight:600;font-family:\'IBM Plex Mono\',monospace;">{mask(row["Value (USD)"])}</td>'
                 f'<td style="padding:12px;text-align:right;color:#ffffff;font-weight:600;font-family:\'IBM Plex Mono\',monospace;">{mask(row["Value (CAD)"])}</td>'
-                f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_PCT}">{mask(f"{alloc_pct:.1f}%")}</td>'
+                f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
                 f'<td style="{CASH_DASH}">—</td>'
@@ -2377,10 +2386,11 @@ def generate_holdings_table(display_df, df):
                 f'<td style="{TD}">{mask(row["Qty"])}</td>'
                 f'<td style="{TD}">{mask(row["AVG Price (USD)"])}</td>'
                 f'<td style="{TD}">{mask(row["Total Cost (USD)"])}</td>'
+                f'<td style="{TD}">{mask(f"{cost_alloc_pct:.1f}%")}</td>'
                 f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#ffffff;font-weight:600;">{mask(row["Value (USD)"])}</td>'
                 f'<td style="{TD}">{mask(row["Value (CAD)"])}</td>'
-                f'<td style="position:static;padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;">{pl_html}</td>'
                 f'<td style="padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;color:#e0e0e0;">{mask(f"{alloc_pct:.1f}%")}</td>'
+                f'<td style="position:static;padding:12px;text-align:right;border-bottom:1px solid #1e1e1e;">{pl_html}</td>'
                 f'<td style="{t1_style}">{t1_label}</td>'
                 f'<td style="{t2_style}">{t2_label}</td>'
                 f'<td style="{t3_style}">{t3_label}</td>'
