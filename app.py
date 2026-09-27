@@ -899,12 +899,18 @@ def fetch_prices(tickers: tuple) -> dict:
 def fetch_prices_7d(holdings_tuple) -> dict:
     """Fetch price from ~7 trading days ago. yfinance for stocks/ETFs, CoinGecko for crypto."""
     YF_MAP = {
-        "SOL":   "SOL-USD",  "LINK":  "LINK-USD",
-        "ENA":   "ENA-USD",  "WLD":   "WLD-USD",
-        "ONDO":  "ONDO-USD", "ROSE":  "ROSE-USD",
-        "PENGU": "PENGU-USD","IBIT":  "IBIT",
-        "ETHA":  "ETHA",     "GLD":   "GLD",
-        "MSFT":  "MSFT",     "NVDA":  "NVDA",
+        "IBIT": "IBIT", "ETHA": "ETHA", "GLD": "GLD",
+        "MSFT": "MSFT", "NVDA": "NVDA",
+    }
+    # Crypto tickers individually cross-checked live against CoinGecko and
+    # confirmed their "-USD" yfinance ticker is the SAME coin (not a symbol
+    # collision) — safe to keep on the fast/reliable yfinance path instead
+    # of spending CoinGecko's tighter free-tier rate limit on every one of
+    # them. Any crypto ticker NOT in this verified whitelist skips yfinance
+    # entirely (see below) rather than being assumed safe.
+    VERIFIED_CRYPTO_YF = {
+        "SOL": "SOL-USD", "LINK": "LINK-USD", "ENA": "ENA-USD",
+        "WLD": "WLD-USD", "ONDO": "ONDO-USD", "ROSE": "ROSE-USD",
     }
     prices_7d = {}
 
@@ -912,9 +918,43 @@ def fetch_prices_7d(holdings_tuple) -> dict:
         if htype == "cash":
             continue
 
-        yf_ticker = YF_MAP.get(ticker, ticker)
+        # An UNVERIFIED crypto ticker goes straight to CoinGecko — never
+        # yfinance. Verified live that yfinance can return NON-EMPTY, WRONG
+        # data for a crypto ticker it doesn't actually carry instead of
+        # cleanly failing: bare "SUI" silently resolves to an unrelated
+        # ~$112 stock (real SUI ~$1.26), and even the "-USD" suffixed
+        # "JUP-USD" resolves to a ~$0.0004 unrelated asset (real JUP ~$0.37)
+        # — a "try yfinance, fall back to CoinGecko on failure" pattern
+        # can't catch a WRONG success, so an unverified ticker can't use it.
+        if htype == "crypto" and ticker not in VERIFIED_CRYPTO_YF:
+            cg_id = COINGECKO_MAP.get(ticker)
+            if cg_id:
+                for _attempt in range(3):
+                    try:
+                        resp = requests.get(
+                            f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart"
+                            f"?vs_currency=usd&days=10&interval=daily",
+                            timeout=10,
+                            headers=COINGECKO_HEADERS,
+                        )
+                        if resp.status_code == 429:
+                            time.sleep(2 ** _attempt)
+                            continue
+                        chart = resp.json()
+                        prices_list = chart.get("prices", [])
+                        if len(prices_list) >= 8:
+                            prices_7d[ticker] = float(prices_list[-8][1])
+                        elif len(prices_list) >= 2:
+                            prices_7d[ticker] = float(prices_list[0][1])
+                        break
+                    except Exception:
+                        time.sleep(1)
+                        continue
+            continue
 
-        # Try yfinance first
+        # Stocks/ETFs, plus verified-safe crypto — all safe on yfinance
+        yf_ticker = VERIFIED_CRYPTO_YF.get(ticker) or YF_MAP.get(ticker, ticker)
+
         for _attempt in range(2):
             try:
                 data = yf.download(
@@ -934,7 +974,8 @@ def fetch_prices_7d(holdings_tuple) -> dict:
                 time.sleep(0.5)
                 continue
 
-        # Fallback: CoinGecko market_chart for crypto if yfinance failed
+        # Fallback: CoinGecko if even a verified-good yfinance ticker
+        # somehow came back empty this cycle (e.g. transient Yahoo outage)
         if ticker not in prices_7d and htype == "crypto":
             cg_id = COINGECKO_MAP.get(ticker)
             if cg_id:
@@ -967,26 +1008,61 @@ def fetch_prices_7d(holdings_tuple) -> dict:
 def fetch_prices_1d(holdings_tuple) -> dict:
     """Fetch yesterday's closing price for each non-cash holding."""
     TICKER_MAP = {
-        "SOL":   "SOL-USD",
-        "LINK":  "LINK-USD",
-        "ENA":   "ENA-USD",
-        "WLD":   "WLD-USD",
-        "ONDO":  "ONDO-USD",
-        "ROSE":  "ROSE-USD",
-        "PENGU": "PENGU-USD",
-        "BTC":   "BTC-USD",
-        "ETH":   "ETH-USD",
         "IBIT":  "IBIT",
         "ETHA":  "ETHA",
         "GLD":   "GLD",
         "MSFT":  "MSFT",
         "NVDA":  "NVDA",
     }
+    # Crypto tickers individually cross-checked live against CoinGecko and
+    # confirmed their "-USD" yfinance ticker is the SAME coin (not a symbol
+    # collision) — safe to keep on the fast/reliable yfinance path instead
+    # of spending CoinGecko's tighter free-tier rate limit on every one of
+    # them. Any crypto ticker NOT in this verified whitelist skips yfinance
+    # entirely (see below) rather than being assumed safe.
+    VERIFIED_CRYPTO_YF = {
+        "SOL": "SOL-USD", "LINK": "LINK-USD", "ENA": "ENA-USD",
+        "WLD": "WLD-USD", "ONDO": "ONDO-USD", "ROSE": "ROSE-USD",
+    }
     prices_1d = {}
     for ticker, htype in holdings_tuple:
         if htype == "cash":
             continue
-        yf_ticker = TICKER_MAP.get(ticker, ticker)
+
+        # An UNVERIFIED crypto ticker goes straight to CoinGecko — never
+        # yfinance. Verified live that yfinance can return NON-EMPTY, WRONG
+        # data for a crypto ticker it doesn't actually carry instead of
+        # cleanly failing: bare "SUI" silently resolves to an unrelated
+        # ~$112 stock (real SUI ~$1.26), and even the "-USD" suffixed
+        # "JUP-USD" resolves to a ~$0.0004 unrelated asset (real JUP ~$0.37)
+        # — a "try yfinance, fall back to CoinGecko on failure" pattern
+        # can't catch a WRONG success, so an unverified ticker can't use it.
+        if htype == "crypto" and ticker not in VERIFIED_CRYPTO_YF:
+            cg_id = COINGECKO_MAP.get(ticker)
+            if cg_id:
+                for _attempt in range(3):
+                    try:
+                        resp = requests.get(
+                            f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart"
+                            f"?vs_currency=usd&days=5&interval=daily",
+                            timeout=10,
+                            headers=COINGECKO_HEADERS,
+                        )
+                        if resp.status_code == 429:
+                            time.sleep(2 ** _attempt)
+                            continue
+                        chart = resp.json()
+                        prices_list = chart.get("prices", [])
+                        if len(prices_list) >= 2:
+                            prices_1d[ticker] = float(prices_list[-2][1])
+                        break
+                    except Exception:
+                        time.sleep(1)
+                        continue
+            continue
+
+        # Stocks/ETFs, plus verified-safe crypto — all safe on yfinance
+        yf_ticker = VERIFIED_CRYPTO_YF.get(ticker) or TICKER_MAP.get(ticker, ticker)
         for _attempt in range(3):
             try:
                 data = yf.download(
@@ -1005,14 +1081,10 @@ def fetch_prices_1d(holdings_tuple) -> dict:
                 time.sleep(0.5)
                 continue
 
-        # Fallback: CoinGecko market_chart for crypto if yfinance failed —
-        # same pattern fetch_prices_7d already uses. Found missing here via
-        # a real ticker (PENGU) that has no Yahoo listing at all ("No data
-        # found, symbol may be delisted") — every yfinance attempt above
-        # was guaranteed to fail regardless of retry count, and with no
-        # fallback at all, this ticker's contribution to yesterday's total
-        # was silently defaulting to $0 downstream (see the 24h-change calc
-        # in main(), which has its own fix for the same root cause).
+        # Fallback: CoinGecko if even a verified-good yfinance ticker
+        # somehow came back empty this cycle (e.g. transient Yahoo outage) —
+        # same reasoning as fetch_prices_7d's equivalent fallback (found via
+        # a real ticker, PENGU, with no Yahoo listing at all).
         if ticker not in prices_1d and htype == "crypto":
             cg_id = COINGECKO_MAP.get(ticker)
             if cg_id:
@@ -1949,39 +2021,28 @@ def fetch_historical_pnl(holdings_json: str, usdcad: float, _bust: str = ""):
             continue
         ticker = h["ticker"]
         qty = h["qty"]
-
-        TICKER_MAP = {
-            "SOL":   "SOL-USD",
-            "LINK":  "LINK-USD",
-            "ENA":   "ENA-USD",
-            "WLD":   "WLD-USD",
-            "ONDO":  "ONDO-USD",
-            "ROSE":  "ROSE-USD",
-            "PENGU": "PENGU-USD",
-            "IBIT":  "IBIT",
-            "ETHA":  "ETHA",
-            "GLD":   "GLD",
-            "MSFT":  "MSFT",
-            "NVDA":  "NVDA",
-        }
-        yf_ticker = TICKER_MAP.get(ticker, ticker)
+        htype = h["type"]
 
         close = None
-        try:
-            data = yf.download(yf_ticker, period="35d",
-                               interval="1d", progress=False, auto_adjust=True)
-            if not data.empty:
-                close = data["Close"].squeeze()
-        except Exception:
-            pass
 
-        # Fallback: CoinGecko market_chart for crypto if yfinance had
-        # nothing at all — same reasoning as fetch_prices_1d/_7d's fallback
-        # (found via a real ticker, PENGU, with no Yahoo listing at all).
-        # Without this, that position was silently excluded from the WHOLE
-        # historical value line, understating the portfolio's true value
-        # on every date in the chart, not just recent ones.
-        if close is None and h["type"] == "crypto":
+        # Crypto tickers individually cross-checked live against CoinGecko
+        # and confirmed their "-USD" yfinance ticker is the SAME coin (not a
+        # symbol collision) stay on the fast/reliable yfinance path. Any
+        # crypto ticker NOT in this verified whitelist skips yfinance
+        # entirely and goes straight to CoinGecko instead — verified live
+        # that yfinance can return NON-EMPTY, WRONG data for a crypto ticker
+        # it doesn't actually carry instead of cleanly failing: bare "SUI"
+        # silently resolves to an unrelated ~$112 stock (real SUI ~$1.26),
+        # and even the "-USD" suffixed "JUP-USD" resolves to a ~$0.0004
+        # unrelated asset (real JUP ~$0.37). A "try yfinance, fall back to
+        # CoinGecko on failure" pattern can't catch a wrong SUCCESS, and
+        # here that would silently corrupt the whole historical value line
+        # for that position, not just one column.
+        VERIFIED_CRYPTO_YF = {
+            "SOL": "SOL-USD", "LINK": "LINK-USD", "ENA": "ENA-USD",
+            "WLD": "WLD-USD", "ONDO": "ONDO-USD", "ROSE": "ROSE-USD",
+        }
+        if htype == "crypto" and ticker not in VERIFIED_CRYPTO_YF:
             cg_id = COINGECKO_MAP.get(ticker)
             if cg_id:
                 try:
@@ -1998,6 +2059,41 @@ def fetch_historical_pnl(holdings_json: str, usdcad: float, _bust: str = ""):
                         close = close[~close.index.duplicated(keep="last")]
                 except Exception:
                     pass
+        else:
+            TICKER_MAP = {
+                "IBIT": "IBIT", "ETHA": "ETHA", "GLD": "GLD",
+                "MSFT": "MSFT", "NVDA": "NVDA",
+            }
+            yf_ticker = VERIFIED_CRYPTO_YF.get(ticker) or TICKER_MAP.get(ticker, ticker)
+            try:
+                data = yf.download(yf_ticker, period="35d",
+                                   interval="1d", progress=False, auto_adjust=True)
+                if not data.empty:
+                    close = data["Close"].squeeze()
+            except Exception:
+                pass
+
+            # Fallback: CoinGecko if even a verified-good yfinance ticker
+            # somehow came back empty this cycle (e.g. transient Yahoo
+            # outage) — without this, that position was silently excluded
+            # from the whole historical value line.
+            if close is None and htype == "crypto":
+                cg_id = COINGECKO_MAP.get(ticker)
+                if cg_id:
+                    try:
+                        resp = requests.get(
+                            f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart"
+                            f"?vs_currency=usd&days=35&interval=daily",
+                            timeout=10,
+                            headers=COINGECKO_HEADERS,
+                        )
+                        prices_list = resp.json().get("prices", [])
+                        if len(prices_list) >= 2:
+                            idx = pd.to_datetime([p[0] for p in prices_list], unit="ms").normalize()
+                            close = pd.Series([p[1] for p in prices_list], index=idx)
+                            close = close[~close.index.duplicated(keep="last")]
+                    except Exception:
+                        pass
 
         if close is None:
             continue
