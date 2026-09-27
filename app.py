@@ -4438,16 +4438,19 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
     for a real holding."""
     prev_data = prev_data or {}
     NA = '<span style="color:#bbbbbb;">—</span>'
+    # Grouped so related metrics sit together and read as one narrative:
+    # size/liquidity -> price position/risk -> derivatives sentiment ->
+    # institutional flow -> verdict (was a flatter, less deliberate order).
     headers = [
         ("Asset",        ""),
-        ("Funding Rate", "Perp rate/8h"),
-        ("24h Volume",   "Total USD traded"),
-        ("Long/Short",   "ratio · >1 long · <1 short"),
-        ("ETF Netflow",  "Daily USD flow (M)"),
-        ("From ATH",     "vs All-Time High"),
         ("Rank / Supply", "Mcap rank · % circulating"),
+        ("24h Volume",   "Total USD traded"),
+        ("From ATH",     "vs All-Time High"),
         ("30d Vol",      "Annualised vol"),
         ("vs BTC",       "30d vol · relative risk"),
+        ("Funding Rate", "Perp rate/8h"),
+        ("Long/Short",   "ratio · >1 long · <1 short"),
+        ("ETF Netflow",  "Daily USD flow (M)"),
         ("Action",       "Recommendation"),
     ]
 
@@ -4781,14 +4784,14 @@ def generate_crypto_health_table(coin_data: dict, fng_val=None, btc_dom=None, pr
 
         html += (f'<tr>'
                  f'<td {td_l}>{label}</td>'
-                 f'<td {td_r}>{fr_html}</td>'
-                 f'<td {td_r}>{vol24_html}</td>'
-                 f'<td {td_r}>{ls_html}</td>'
-                 f'<td {td_r}>{etf_html}</td>'
-                 f'<td {td_r}>{ath_html}</td>'
                  f'<td {td_r}>{supply_html}</td>'
+                 f'<td {td_r}>{vol24_html}</td>'
+                 f'<td {td_r}>{ath_html}</td>'
                  f'<td {td_r}>{vol_html}</td>'
                  f'<td {td_r}>{vsbtc_html}</td>'
+                 f'<td {td_r}>{fr_html}</td>'
+                 f'<td {td_r}>{ls_html}</td>'
+                 f'<td {td_r}>{etf_html}</td>'
                  f'<td {td_r}>{sig_html}</td>'
                  f'</tr>\n')
 
