@@ -422,8 +422,16 @@ def load_from_gsheet() -> dict | None:
     # --- Load holdings ---
     try:
         records = sh.worksheet("holdings").get_all_records()
-        if not records:
-            return None  # Sheet is empty — first time setup needed
+        # NOTE: a genuinely empty sheet (0 rows, read succeeded) falls
+        # through and returns data["holdings"] == [] below — deliberately
+        # NOT the same as returning None. load_portfolio() treats None as
+        # "the read itself failed" (never safe to write back over the
+        # Sheet) and an empty-but-successful read as "legitimately needs
+        # first-time seeding" (safe to write). Conflating the two here used
+        # to mean ANY transient API error (quota, timeout, auth hiccup)
+        # looked identical to "first time setup" and silently overwrote the
+        # real Sheet with stale/default local data — a real data-loss
+        # incident this now prevents.
         for r in records:
             if not r.get("ticker"):
                 continue
@@ -558,12 +566,33 @@ def load_portfolio() -> dict:
             pass
         return gsheet_data
 
-    # GSheet empty or failed — use local JSON and push to GSheet
+    if gsheet_data is not None:
+        # Read SUCCEEDED and genuinely found 0 holdings rows — legitimate
+        # first-time setup, safe to seed the Sheet from local/default data.
+        local_data = _load_and_fix_local()
+        local_data["holdings"] = sort_holdings(local_data.get("holdings", []))
+        save_portfolio(local_data)
+        st.session_state["portfolio_cache"] = local_data
+        return local_data
+
+    # gsheet_data is None: the READ ITSELF FAILED (auth/network/quota/API
+    # error) — this must NEVER write back to the Sheet. Doing so used to
+    # mean any transient Sheets API hiccup silently overwrote the user's
+    # real portfolio with stale/default local data (a real data-loss
+    # incident). Degrade to the best read-only data available instead:
+    # this session's last good cache if we have one, else local JSON —
+    # and never call save_portfolio() on it.
+    st.error(
+        "⚠️ Could not reach Google Sheets this time (network/quota/auth "
+        "hiccup) — showing the last known data. Your real data on the "
+        "Sheet has NOT been touched. Try again shortly."
+    )
+    if "portfolio_cache" in st.session_state:
+        return st.session_state["portfolio_cache"]
     local_data = _load_and_fix_local()
     local_data["holdings"] = sort_holdings(local_data.get("holdings", []))
-    save_portfolio(local_data)
-    st.session_state["portfolio_cache"] = local_data
     return local_data
+
 
 def get_gsheet_client():
     """Return an authenticated gspread client using Streamlit secrets, or None."""
