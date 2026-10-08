@@ -2764,11 +2764,24 @@ def make_trade_record(ticker, action, qty, price_usd, date, strategy,
 
 # ─── Sidebar — edit portfolio ─────────────────────────────────────────────────
 def sidebar_editor(portfolio, prices):
-    # Force reload button
+    # Force reload button. Only clears what's needed to force a fresh
+    # portfolio read (portfolio_cache/_cache_time -> load_portfolio() takes
+    # the GSheet branch again) instead of a blanket st.session_state.clear()
+    # — that used to wipe EVERY widget key, including the Cash Add/Withdraw
+    # number_inputs below. If the browser still had a pending value-changed
+    # event for one of those widgets, Streamlit fires its on_change
+    # callback using the just-cleared session_state BEFORE this script body
+    # gets a chance to re-seed the defaults a few lines down, so the
+    # callback's own st.session_state[f"v_usd_{tkr}"] read raised a
+    # KeyError and crashed the whole page (reported by the user right
+    # after clicking this exact button). Also preserves unrelated state
+    # like privacy_mode instead of silently resetting it on every reload.
     if st.sidebar.button("🔄 Reload from Google Sheet",
                          use_container_width=True,
                          type="primary"):
-        st.session_state.clear()
+        st.session_state.pop("portfolio_cache", None)
+        st.session_state.pop("_cache_time", None)
+        st.session_state["_gsheet_reload"] = True
         st.cache_data.clear()
         st.rerun()
 
@@ -2803,11 +2816,16 @@ def sidebar_editor(portfolio, prices):
                 if f"v_cad_{tkr}" not in st.session_state:
                     st.session_state[f"v_cad_{tkr}"] = 0.0
 
+                # .get(..., 0.0) rather than direct indexing: Streamlit can
+                # invoke a widget's on_change using a just-cleared
+                # session_state before this run's own seeding code above
+                # re-populates it (see the Reload button's comment) — a
+                # missing key here should degrade to 0.0, not crash the page.
                 def _on_usd_change(tkr=tkr, rate=usdcad_rate):
-                    st.session_state[f"v_cad_{tkr}"] = st.session_state[f"v_usd_{tkr}"] * rate
+                    st.session_state[f"v_cad_{tkr}"] = st.session_state.get(f"v_usd_{tkr}", 0.0) * rate
 
                 def _on_cad_change(tkr=tkr, rate=usdcad_rate):
-                    st.session_state[f"v_usd_{tkr}"] = st.session_state[f"v_cad_{tkr}"] / rate
+                    st.session_state[f"v_usd_{tkr}"] = st.session_state.get(f"v_cad_{tkr}", 0.0) / rate
 
                 _current_cash = float(h["qty"])
                 st.caption(f"Current cash: {mask(f'${_current_cash:,.2f}')}")
@@ -2855,11 +2873,12 @@ def sidebar_editor(portfolio, prices):
                 if f"wd_cad_{tkr}" not in st.session_state:
                     st.session_state[f"wd_cad_{tkr}"] = 0.0
 
+                # Same defensive .get() as the Add Cash callbacks above.
                 def _on_wd_usd_change(tkr=tkr, rate=usdcad_rate):
-                    st.session_state[f"wd_cad_{tkr}"] = st.session_state[f"wd_usd_{tkr}"] * rate
+                    st.session_state[f"wd_cad_{tkr}"] = st.session_state.get(f"wd_usd_{tkr}", 0.0) * rate
 
                 def _on_wd_cad_change(tkr=tkr, rate=usdcad_rate):
-                    st.session_state[f"wd_usd_{tkr}"] = st.session_state[f"wd_cad_{tkr}"] / rate
+                    st.session_state[f"wd_usd_{tkr}"] = st.session_state.get(f"wd_cad_{tkr}", 0.0) / rate
 
                 if is_privacy_on():
                     st.text_input("Withdraw Amount (USD)", value="••••", disabled=True, key=f"wd_usd_disp_{tkr}")
