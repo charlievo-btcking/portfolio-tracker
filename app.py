@@ -450,6 +450,9 @@ def load_from_gsheet() -> dict | None:
             if cg_id:
                 holding["coingecko_id"] = cg_id
                 COINGECKO_MAP[holding["ticker"].upper()] = cg_id
+            _split_through = str(r.get("split_adjusted_through", "")).strip()
+            if _split_through:
+                holding["split_adjusted_through"] = _split_through
             data["holdings"].append(holding)
     except Exception as e:
         st.warning(f"Failed to load holdings from Sheets: {e}")
@@ -649,7 +652,7 @@ def save_portfolio(data: dict):
     holdings = data.get("holdings", [])
     headers = ["name", "ticker", "type", "qty", "acb_usd",
                "target_pct", "target_pct_2", "target_pct_3",
-               "fixed_pct", "coingecko_id"]
+               "fixed_pct", "coingecko_id", "split_adjusted_through"]
     rows = [headers]
     for h in holdings:
         rows.append([
@@ -663,6 +666,7 @@ def save_portfolio(data: dict):
             float(h.get("target_pct_3", 0)),
             float(h.get("fixed_pct", 0)),
             str(h.get("coingecko_id", "")),
+            str(h.get("split_adjusted_through", "")),
         ])
     for _attempt in range(3):
         try:
@@ -822,6 +826,113 @@ def _ensure_yfinance_crumb_sane():
                 time.sleep(1.5)
     except Exception:
         pass
+
+
+@st.cache_data(ttl=86400)  # splits are rare, announced in advance — once a
+# day is plenty and keeps this from hammering yfinance on every rerun/60s
+# auto-refresh.
+def fetch_recent_splits(tickers: tuple) -> dict:
+    """{ticker: [(date_str, ratio), ...]} — every stock-split event
+    yfinance has on record for each stock/ETF ticker. `ratio` follows
+    yfinance's own convention: new_qty = old_qty * ratio (e.g. 2.0 for a
+    2-for-1 forward split, 0.333333 for a 1-for-3 reverse split). Crypto
+    tickers don't have this concept (not queried — callers should only
+    pass stock/etf tickers). Used both to retroactively restate a BUY
+    trade's price/qty for the Trade Journal's P&L display (comparing a
+    pre-split price against today's post-split price otherwise produces
+    wildly wrong numbers — confirmed live: ETHA's 1-for-3 reverse split on
+    2026-10-06 made a 9/24 buy at $20.25 show as "+176% P&L" against
+    today's ~$56 instead of its real ~-8%) and to auto-adjust a holding's
+    stored qty/acb_usd going forward (see apply_stock_splits())."""
+    result = {}
+    for ticker in tickers:
+        try:
+            s = yf.Ticker(ticker).splits
+            if s is not None and not s.empty:
+                result[ticker] = [
+                    (d.strftime("%Y-%m-%d"), float(r)) for d, r in s.items()
+                ]
+        except Exception:
+            pass
+    return result
+
+
+def apply_stock_splits(portfolio: dict) -> tuple[dict, list[str]]:
+    """Detect and auto-adjust stock/ETF holdings for any split that
+    happened SINCE this feature started tracking that ticker. Returns
+    (portfolio, messages) — messages is non-empty only when something was
+    actually adjusted, which signals the caller to persist + notify.
+
+    Deliberately does NOT retroactively replay a ticker's full split
+    history the first time it sees that holding: this app had a real
+    incident where a holding's qty/acb_usd got corrupted (unrelated to
+    splits) and had to be fixed by hand using numbers from the user's
+    broker. Blindly reconciling against yfinance's full split history on
+    first run can't tell "this value is wrong and needs the split
+    applied" apart from "this value is already correct because a user
+    just fixed it by hand" — replaying a split against already-correct
+    data would silently corrupt it again, the opposite of the point.
+    So the first time a holding is seen, its current qty/acb_usd is
+    trusted as-is and a `split_adjusted_through` baseline (today) is
+    recorded; only splits announced AFTER that baseline get auto-applied
+    on later runs, which is safe since nothing could have already been
+    manually fixed for a split that hadn't happened yet."""
+    holdings = portfolio.get("holdings", [])
+    stock_etf_tickers = tuple(sorted({
+        h["ticker"].upper() for h in holdings if h.get("type") in ("stock", "etf")
+    }))
+    if not stock_etf_tickers:
+        return portfolio, []
+
+    all_splits = fetch_recent_splits(stock_etf_tickers)
+    today = datetime.now().strftime("%Y-%m-%d")
+    messages = []
+
+    for h in holdings:
+        if h.get("type") not in ("stock", "etf"):
+            continue
+        ticker = h["ticker"].upper()
+
+        baseline = h.get("split_adjusted_through")
+        if not baseline:
+            # First time tracking this holding under this feature — trust
+            # its current qty/acb_usd as-is and start watching from today.
+            h["split_adjusted_through"] = today
+            continue
+
+        splits = all_splits.get(ticker)
+        if not splits:
+            continue
+        pending = sorted(
+            [(d, r) for d, r in splits if d > baseline and r and r > 0],
+            key=lambda x: x[0],
+        )
+        if not pending:
+            continue
+
+        for split_date, ratio in pending:
+            old_qty, old_acb = h["qty"], h["acb_usd"]
+            h["qty"] = old_qty * ratio
+            h["acb_usd"] = old_acb / ratio
+            # Restate historical trade records logged before this split
+            # too, so the Trade Journal's stored qty/price stay in today's
+            # share-count terms (its P&L display already corrects for an
+            # unadjusted record live — see _trade_pnl in main() — but the
+            # stored record itself should match going forward).
+            for t in portfolio.get("trades", []):
+                if t.get("ticker", "").upper() == ticker and t.get("date", "") < split_date:
+                    t["qty"] = t.get("qty", 0) * ratio
+                    if t.get("price_usd"):
+                        t["price_usd"] = t["price_usd"] / ratio
+            kind = "split" if ratio >= 1 else "reverse split"
+            messages.append(
+                f"📐 {ticker}: detected a {kind} on {split_date} (ratio {ratio:.4f}) — "
+                f"auto-adjusted qty {old_qty:.4f} → {h['qty']:.4f} and avg price "
+                f"${old_acb:.4f} → ${h['acb_usd']:.4f}."
+            )
+        h["split_adjusted_through"] = pending[-1][0]
+
+    return portfolio, messages
 
 
 @st.cache_data(ttl=300)
@@ -5023,6 +5134,20 @@ def main():
     portfolio["holdings"] = prune_zero_holdings(portfolio["holdings"])
     portfolio["holdings"] = sort_holdings(portfolio["holdings"])
 
+    # ── Auto-adjust for stock splits ──
+    # Runs on every load; only actually does anything (and only persists)
+    # when a NEW split is found since the last check (see
+    # apply_stock_splits' docstring for why it never retroactively replays
+    # a ticker's whole split history). Visible st.info() instead of a
+    # silent background fix, so a redeploy/number change is never a
+    # surprise.
+    portfolio, _split_messages = apply_stock_splits(portfolio)
+    if _split_messages:
+        save_portfolio(portfolio)
+        st.session_state["portfolio_cache"] = portfolio
+        for _msg in _split_messages:
+            st.info(_msg)
+
     # ── Trade delete via query param (link inside the Trade Journal table) ──
     # st.button can't live inside components.html()'s iframe, so the delete
     # control there is a plain <a href="?del_trade=ID" target="_top"> — a
@@ -5377,6 +5502,18 @@ def main():
         # only renders these rows. Pagination must never change the totals.
         journal_rows = filtered if filter_n == "All" else filtered[:filter_n]
 
+        # Stock-split lookup for restating old BUY trades' price/qty before
+        # comparing against today's price (see fetch_recent_splits' own
+        # docstring for why — confirmed live via ETHA's 1-for-3 reverse
+        # split on 2026-10-06). Crypto tickers (anything in COINGECKO_MAP)
+        # don't have this concept, so they're skipped rather than wasting a
+        # yfinance call that would just come back empty.
+        _split_tickers = tuple(sorted({
+            t.upper() for t in unique_tickers
+            if t.upper() not in COINGECKO_MAP and t.upper() != "CASH"
+        }))
+        _splits_data = fetch_recent_splits(_split_tickers) if _split_tickers else {}
+
         # ── Table HTML ──
         def _trade_pnl(t, prices):
             """Return (pnl_usd, pnl_pct) for a trade row, or (None, None) when
@@ -5398,11 +5535,25 @@ def main():
             # BUY
             if not price_usd:
                 return None, None
-            current_price = prices.get(str(t.get("ticker", "")).upper())
+            ticker_u = str(t.get("ticker", "")).upper()
+            current_price = prices.get(ticker_u)
             if current_price is None or current_price <= 0:
                 return None, None
-            pnl_usd = (current_price - price_usd) * qty
-            pnl_pct = (current_price / price_usd - 1) * 100
+
+            # Restate this trade's price/qty for any split(s) that happened
+            # AFTER it was logged — otherwise a pre-split price gets
+            # compared straight against today's post-split price, which is
+            # exactly what turned a real ~-8% loss into a displayed "+176%
+            # P&L" for a 9/24 ETHA buy made before its 10/6 reverse split.
+            adj_price = price_usd
+            adj_qty   = qty
+            for _split_date, _ratio in _splits_data.get(ticker_u, []):
+                if _ratio and _split_date > t.get("date", ""):
+                    adj_price /= _ratio
+                    adj_qty   *= _ratio
+
+            pnl_usd = (current_price - adj_price) * adj_qty
+            pnl_pct = (current_price / adj_price - 1) * 100
             return pnl_usd, pnl_pct
 
         # ── Single unified table, delete link as the last column ──
