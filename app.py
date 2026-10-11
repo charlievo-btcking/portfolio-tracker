@@ -2737,6 +2737,24 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
     return html
 
 
+def _is_duplicate_submit(guard_key: str, cooldown_sec: float = 3.0) -> bool:
+    """True if the action under `guard_key` was already processed within
+    the last `cooldown_sec` seconds — guards every Buy/Sell/Add Cash/
+    Withdraw/Add Asset button against a double-click or rapid double form
+    submission (slow network, an impatient second click before the page
+    finishes its rerun) silently applying the same trade twice. This is a
+    real, if rare, way a position's qty can end up inflated relative to
+    its cost basis without any single obviously-wrong write — found while
+    investigating a holding whose quantity had drifted to roughly 3x what
+    it should have been while its total cost stayed close to correct."""
+    now = time.time()
+    last = st.session_state.get(guard_key, 0)
+    if now - last < cooldown_sec:
+        return True
+    st.session_state[guard_key] = now
+    return False
+
+
 def make_trade_record(ticker, action, qty, price_usd, date, strategy,
                        notes="", emotion="neutral", fees_usd=0.0, realized_pnl=None,
                        funding="cash"):
@@ -2839,32 +2857,35 @@ def sidebar_editor(portfolio, prices):
                                     key=f"v_cad_{tkr}", on_change=_on_cad_change)
 
                 if st.button("💵 Add Cash", key=f"save_cash_{tkr}"):
-                    _add_amount = st.session_state[f"v_usd_{tkr}"]
-                    fresh = load_portfolio()
-                    for holding in fresh["holdings"]:
-                        if holding["type"] == "cash":
-                            holding["qty"] = float(holding["qty"]) + _add_amount
-                            break
-                    fresh.setdefault("trades", []).append({
-                        "id":           str(uuid.uuid4()),
-                        "date":         str(datetime.now().date()),
-                        "ticker":       "CASH",
-                        "action":       "BUY",
-                        "qty":          _add_amount,
-                        "price_usd":    1.0,
-                        "total_usd":    _add_amount,
-                        "fees_usd":     0.0,
-                        "notes":        "Cash deposit",
-                        "emotion":      "neutral",
-                        "strategy":     "other",
-                        "realized_pnl": None,
-                    })
-                    save_portfolio(fresh)
-                    st.session_state["portfolio_cache"] = fresh
-                    st.session_state[f"v_usd_{tkr}"] = 0.0
-                    st.session_state[f"v_cad_{tkr}"] = 0.0
-                    st.success(f"✅ +{mask(f'${_add_amount:,.2f}')} added to Cash · Total: {mask(f'${_current_cash + _add_amount:,.2f}')}")
-                    st.rerun()
+                    if _is_duplicate_submit(f"_addcash_guard_{tkr}"):
+                        st.warning("⏳ Already processing that — give it a moment before clicking again.")
+                    else:
+                        _add_amount = st.session_state[f"v_usd_{tkr}"]
+                        fresh = load_portfolio()
+                        for holding in fresh["holdings"]:
+                            if holding["type"] == "cash":
+                                holding["qty"] = float(holding["qty"]) + _add_amount
+                                break
+                        fresh.setdefault("trades", []).append({
+                            "id":           str(uuid.uuid4()),
+                            "date":         str(datetime.now().date()),
+                            "ticker":       "CASH",
+                            "action":       "BUY",
+                            "qty":          _add_amount,
+                            "price_usd":    1.0,
+                            "total_usd":    _add_amount,
+                            "fees_usd":     0.0,
+                            "notes":        "Cash deposit",
+                            "emotion":      "neutral",
+                            "strategy":     "other",
+                            "realized_pnl": None,
+                        })
+                        save_portfolio(fresh)
+                        st.session_state["portfolio_cache"] = fresh
+                        st.session_state[f"v_usd_{tkr}"] = 0.0
+                        st.session_state[f"v_cad_{tkr}"] = 0.0
+                        st.success(f"✅ +{mask(f'${_add_amount:,.2f}')} added to Cash · Total: {mask(f'${_current_cash + _add_amount:,.2f}')}")
+                        st.rerun()
 
                 st.markdown("---")
                 # ── Withdraw Cash ──
@@ -2891,7 +2912,9 @@ def sidebar_editor(portfolio, prices):
 
                 if st.button("💸 Withdraw Cash", key=f"withdraw_cash_{tkr}"):
                     _wd_amount = st.session_state[f"wd_usd_{tkr}"]
-                    if _wd_amount <= 0:
+                    if _is_duplicate_submit(f"_wdcash_guard_{tkr}"):
+                        st.warning("⏳ Already processing that — give it a moment before clicking again.")
+                    elif _wd_amount <= 0:
                         st.error("Enter a withdrawal amount greater than 0.")
                     elif _wd_amount > _current_cash:
                         st.error(f"Insufficient cash. Available: {mask(f'${_current_cash:,.2f}')}")
@@ -3051,7 +3074,9 @@ def sidebar_editor(portfolio, prices):
                                         horizontal=True, key=f"buy_fund_{tkr}")
 
                     if st.button("✅ Confirm Buy", key=f"buy_confirm_{tkr}"):
-                        if buy_qty > 0:
+                        if _is_duplicate_submit(f"_buy_guard_{tkr}"):
+                            st.warning("⏳ Already processing that — give it a moment before clicking again.")
+                        elif buy_qty > 0:
                             # Load fresh from disk to avoid stale data
                             fresh = load_portfolio()
 
@@ -3135,7 +3160,9 @@ def sidebar_editor(portfolio, prices):
                                                   key=f"sell_strategy_{tkr}")
 
                     if st.button("✅ Confirm Sell", key=f"sell_confirm_{tkr}"):
-                        if sell_qty <= 0:
+                        if _is_duplicate_submit(f"_sell_guard_{tkr}"):
+                            st.warning("⏳ Already processing that — give it a moment before clicking again.")
+                        elif sell_qty <= 0:
                             st.error("Enter a sell quantity greater than 0.")
                         else:
                             # Load fresh from disk
@@ -3300,6 +3327,8 @@ def sidebar_editor(portfolio, prices):
         if st.button("Add Asset"):
             if not new_asset:
                 st.error("Enter a ticker.")
+            elif _is_duplicate_submit(f"_addasset_guard_{new_asset}"):
+                st.warning("⏳ Already processing that — give it a moment before clicking again.")
             elif not live_price:
                 st.error("❌ Ticker not found — cannot add.")
             elif new_qty <= 0 or new_total_cost <= 0:
