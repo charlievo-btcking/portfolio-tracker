@@ -803,26 +803,32 @@ def _ensure_yfinance_crumb_sane():
             _inst._cookie = None
 
         # Active warm-up, not just passive poison-checking: on a FRESH
-        # process (right after any redeploy — even one touching totally
-        # unrelated code, since any push restarts the whole app — OR after
-        # Streamlit Community Cloud puts an idle app to sleep and a visit
-        # wakes it back up, which is the same cold-start situation from
-        # yfinance's point of view) _crumb starts as None, so the check
-        # above never even fires; the very first negotiation still has to
-        # happen somewhere, and if THAT specific attempt hits Yahoo's rate
-        # limit, every ticker in this first cycle falls through to the
-        # Finnhub fallback with no retry. Reported live: this was still
-        # happening on the FIRST open of the day (an idle-app wake-up, not
-        # a redeploy) — a cold container's first network calls can simply
-        # be slower (DNS, TLS handshake) than the previous flat 3-try/1.5s
-        # budget (~4.5s) accounted for. Widened to 6 tries with a gently
-        # increasing backoff (~17.5s total worst case) to give a cold start
-        # a real shot at a clean crumb instead of gambling on a narrow
-        # window, while a warm process (the common case) still exits after
-        # attempt 1 and never pays this cost.
+        # process (right after any redeploy, or after Streamlit Community
+        # Cloud puts an idle app to sleep and a visit wakes it back up —
+        # same cold-start situation either way) _crumb starts as None, so
+        # the check above never even fires; the very first negotiation
+        # still has to happen somewhere, and if THAT specific attempt hits
+        # Yahoo's rate limit, every ticker in this first cycle falls
+        # through to the Finnhub fallback with no retry.
+        #
+        # Deliberately a SHORT, few-seconds budget, not a long one — tried
+        # widening this to 6 tries/~17.5s on the theory that a cold
+        # container's first network calls might just be slow, but live
+        # Streamlit Cloud logs showed the real failure mode is a SUSTAINED
+        # Yahoo rate-limit/block lasting HOURS (same "Crumb fetch
+        # rate-limited (HTTP 429)" + "Invalid Crumb" 401s recurring across
+        # three separate redeploys over 2.5+ hours) — a known, broader
+        # pattern of Yahoo clamping down on cloud/datacenter IP ranges
+        # shared by many unrelated apps, not something specific to this
+        # app's request pattern. A few extra seconds of retry here cannot
+        # out-wait an hours-long block; it only adds pointless latency to
+        # every cold start for zero benefit in that case. Kept short so a
+        # GENUINELY brief, seconds-long blip still gets a couple of
+        # chances, without taxing every cold start on the (more common,
+        # per the logs) sustained-block days where retrying longer
+        # wouldn't have helped anyway.
         if _inst._crumb is None:
-            _backoff = [1.5, 2.0, 2.5, 3.0, 4.0, 4.5]
-            for _attempt in range(6):
+            for _attempt in range(3):
                 try:
                     _inst._get_cookie_and_crumb()
                 except Exception:
@@ -832,7 +838,7 @@ def _ensure_yfinance_crumb_sane():
                 if _looks_poisoned(_inst._crumb):
                     _inst._crumb = None
                     _inst._cookie = None
-                time.sleep(_backoff[_attempt])
+                time.sleep(1.5)
     except Exception:
         pass
 
