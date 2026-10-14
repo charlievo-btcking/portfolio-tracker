@@ -804,16 +804,25 @@ def _ensure_yfinance_crumb_sane():
 
         # Active warm-up, not just passive poison-checking: on a FRESH
         # process (right after any redeploy — even one touching totally
-        # unrelated code, since any push restarts the whole app) _crumb
-        # starts as None, so the check above never even fires; the very
-        # first negotiation still has to happen somewhere, and if THAT
-        # specific attempt hits Yahoo's rate limit, every ticker in this
-        # first cycle falls through to the Finnhub fallback with no retry.
-        # A couple of short-spaced attempts here, before the ticker loop
-        # even starts, gives a redeploy's first cycle a real shot at a
-        # clean crumb instead of gambling on a single negotiation.
+        # unrelated code, since any push restarts the whole app — OR after
+        # Streamlit Community Cloud puts an idle app to sleep and a visit
+        # wakes it back up, which is the same cold-start situation from
+        # yfinance's point of view) _crumb starts as None, so the check
+        # above never even fires; the very first negotiation still has to
+        # happen somewhere, and if THAT specific attempt hits Yahoo's rate
+        # limit, every ticker in this first cycle falls through to the
+        # Finnhub fallback with no retry. Reported live: this was still
+        # happening on the FIRST open of the day (an idle-app wake-up, not
+        # a redeploy) — a cold container's first network calls can simply
+        # be slower (DNS, TLS handshake) than the previous flat 3-try/1.5s
+        # budget (~4.5s) accounted for. Widened to 6 tries with a gently
+        # increasing backoff (~17.5s total worst case) to give a cold start
+        # a real shot at a clean crumb instead of gambling on a narrow
+        # window, while a warm process (the common case) still exits after
+        # attempt 1 and never pays this cost.
         if _inst._crumb is None:
-            for _attempt in range(3):
+            _backoff = [1.5, 2.0, 2.5, 3.0, 4.0, 4.5]
+            for _attempt in range(6):
                 try:
                     _inst._get_cookie_and_crumb()
                 except Exception:
@@ -823,7 +832,7 @@ def _ensure_yfinance_crumb_sane():
                 if _looks_poisoned(_inst._crumb):
                     _inst._crumb = None
                     _inst._cookie = None
-                time.sleep(1.5)
+                time.sleep(_backoff[_attempt])
     except Exception:
         pass
 
@@ -3779,12 +3788,20 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
                 if _is_yfinance_crumb_error(e):
                     _reset_yfinance_auth()
                 _fh = _fetch_fundamentals_finnhub(ticker)
-                result[ticker] = _fh if _fh else {"_error": str(e)[:100]}
+                if _fh:
+                    _fh["_source"] = "finnhub"
+                    result[ticker] = _fh
+                else:
+                    result[ticker] = {"_error": str(e)[:100]}
                 continue
 
             if not info or len(info) < 5:
                 _fh = _fetch_fundamentals_finnhub(ticker)
-                result[ticker] = _fh if _fh else {"_error": "empty info dict"}
+                if _fh:
+                    _fh["_source"] = "finnhub"
+                    result[ticker] = _fh
+                else:
+                    result[ticker] = {"_error": "empty info dict"}
                 continue
 
             # Fall back to .info only for whichever piece fast_info couldn't provide
@@ -3848,6 +3865,7 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
                     peg = calc if 0.1 <= calc <= 10 else None
 
             result[ticker] = {
+                "_source":     "yfinance",
                 "pe":          trailing_pe,
                 "fwd_pe":      info.get("forwardPE"),
                 "industry_pe": industry_pe,
@@ -3866,7 +3884,11 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
             if _is_yfinance_crumb_error(e):
                 _reset_yfinance_auth()
             _fh = _fetch_fundamentals_finnhub(ticker)
-            result[ticker] = _fh if _fh else {"_error": str(e)[:100]}
+            if _fh:
+                _fh["_source"] = "finnhub"
+                result[ticker] = _fh
+            else:
+                result[ticker] = {"_error": str(e)[:100]}
 
     # Same bug class the Crypto Health Monitor hit (see fetch_crypto_global's
     # docstring): st.cache_data only skips caching when the wrapped function
@@ -3879,6 +3901,22 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
     # tickers succeeded) is still returned/cached normally.
     if tickers and all("_error" in v for v in result.values()):
         raise RuntimeError("yfinance: every ticker in this batch failed")
+
+    # A subtler variant of the same bug: every ticker technically
+    # "succeeded" (no _error), but ALL of them via the Finnhub fallback —
+    # meaning yfinance itself was down/rate-limited for the WHOLE cycle
+    # (e.g. a cold container's first crumb negotiation still losing the
+    # race despite the widened warm-up above). Finnhub structurally can't
+    # provide Fwd P/E, PEG or Analyst Upside (needs analyst estimates its
+    # free tier doesn't have), so this would otherwise get cached as a
+    # fully "successful" — but visibly incomplete — answer for the full
+    # hour. Raising instead means the very next rerun/60s auto-refresh
+    # gets a fresh shot at yfinance instead of being stuck showing missing
+    # columns for up to an hour; main() falls back to
+    # _LAST_GOOD_FUNDAMENTALS (which DOES have these fields from the last
+    # real yfinance success) in the meantime, same as the all-error case.
+    if tickers and all(v.get("_source") == "finnhub" for v in result.values()):
+        raise RuntimeError("yfinance: every ticker in this batch fell back to Finnhub (degraded)")
 
     return result
 
