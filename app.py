@@ -3902,22 +3902,19 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
     if tickers and all("_error" in v for v in result.values()):
         raise RuntimeError("yfinance: every ticker in this batch failed")
 
-    # A subtler variant of the same bug: every ticker technically
-    # "succeeded" (no _error), but ALL of them via the Finnhub fallback —
-    # meaning yfinance itself was down/rate-limited for the WHOLE cycle
-    # (e.g. a cold container's first crumb negotiation still losing the
-    # race despite the widened warm-up above). Finnhub structurally can't
-    # provide Fwd P/E, PEG or Analyst Upside (needs analyst estimates its
-    # free tier doesn't have), so this would otherwise get cached as a
-    # fully "successful" — but visibly incomplete — answer for the full
-    # hour. Raising instead means the very next rerun/60s auto-refresh
-    # gets a fresh shot at yfinance instead of being stuck showing missing
-    # columns for up to an hour; main() falls back to
-    # _LAST_GOOD_FUNDAMENTALS (which DOES have these fields from the last
-    # real yfinance success) in the meantime, same as the all-error case.
-    if tickers and all(v.get("_source") == "finnhub" for v in result.values()):
-        raise RuntimeError("yfinance: every ticker in this batch fell back to Finnhub (degraded)")
-
+    # NOTE: deliberately NOT also raising when every ticker's result came
+    # from the Finnhub fallback (all `_source == "finnhub"`) — tried that
+    # and it was a real regression, not an improvement. Raising discards
+    # this function's return value entirely; main()'s except-handler
+    # replaces it with `{"_error": ...}` for every ticker, and if this
+    # happens on a fresh process (e.g. right after the redeploy this same
+    # change shipped in) _LAST_GOOD_FUNDAMENTALS is still empty — so instead
+    # of a partially-filled table (Finnhub's P/E, EPS, margins, etc. all
+    # present, just missing Fwd P/E/PEG/Upside), the user saw EVERY column
+    # blank. A degraded-but-present Finnhub result is strictly better than
+    # discarding it for nothing, so it's cached normally like any other
+    # partial result — only a TOTAL failure (every ticker _error, the
+    # check above) is worth raising for.
     return result
 
 
