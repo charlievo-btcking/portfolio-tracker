@@ -3610,7 +3610,18 @@ INDUSTRY_PE_FALLBACK = {
 }
 MAG8_TICKERS = ["AAPL", "META", "AMZN", "GOOGL", "TSLA", "AVGO", "MSFT", "PLTR", "SPCX"]
 
-@st.cache_data(ttl=3600)  # 1h — matches fetch_stock_fundamentals' own ttl;
+@st.cache_data(ttl=900)  # 15min — matches fetch_stock_fundamentals' own ttl;
+# was 1h, shortened after a live incident: a redeploy via git push (which
+# Streamlit Cloud often serves as a hot-reload, NOT a full container
+# restart — confirmed via logs showing "Pulling code changes...Updated
+# app!" with no "Starting up repository" in between) does NOT clear
+# st.cache_data's in-memory store. A bad result cached during a transient
+# yfinance block therefore kept getting served for the REST of that
+# cache's TTL even across multiple subsequent redeploys with fix after
+# fix, since none of them were actually clearing anything — only the
+# in-app "↻ Refresh" button (which explicitly calls st.cache_data.clear())
+# or a genuine full cold restart does. Shortening the TTL bounds how long
+# a bad cached result can survive on its own even with no explicit clear.
 # Finnhub's free tier (60 calls/min, no published daily cap) doesn't need
 # the aggressive 24h caching Alpha Vantage's 25/day forced on us.
 def _fetch_fundamentals_finnhub(ticker: str) -> dict:
@@ -3782,7 +3793,12 @@ def _fetch_fundamentals_finnhub(ticker: str) -> dict:
     }
 
 
-@st.cache_data(ttl=3600)
+@st.cache_data(ttl=900)  # was 1h — see _fetch_fundamentals_finnhub's
+# decorator comment for why this needed shortening (git-push redeploys
+# often hot-reload without clearing this cache, so a bad result from a
+# transient yfinance block could otherwise survive every subsequent fix
+# attempt for up to an hour; only "↻ Refresh" or a true cold restart
+# actually cleared it before).
 def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
     """Fetch key fundamental metrics for stock tickers via yfinance, with
     a Finnhub fallback per-ticker when yfinance itself fails. No per-cycle
@@ -5845,16 +5861,16 @@ def main():
     )
     if all_fund_tickers:
         with st.spinner("Loading fundamentals..."):
-            # BUG FIX: this key included minutes ("-%H-%M"), so it changed
-            # every single minute — with the page's 60s auto-refresh, that
-            # meant fetch_stock_fundamentals() NEVER actually hit its own
-            # @st.cache_data(ttl=3600) cache; every refresh re-ran a fresh
-            # yfinance .info/.fast_info/.quarterly_financials call for every
-            # ticker, which is exactly the kind of rapid repeated hammering
-            # that gets yfinance rate-limited/empty-responses — the most
-            # likely cause of the table sometimes failing to load. Hour
-            # granularity (matching both the 1-hour ttl and the "cache_hour"
-            # param name) still busts the cache once an hour, on purpose.
+            # BUG FIX: this key used to include minutes ("-%H-%M"), so it
+            # changed every single minute — with the page's 60s auto-
+            # refresh, that meant fetch_stock_fundamentals() NEVER actually
+            # hit its own cache; every refresh re-ran a fresh yfinance call
+            # for every ticker, exactly the kind of rapid repeated
+            # hammering that gets yfinance rate-limited. Hour granularity
+            # still busts the cache key once an hour on its own, on
+            # purpose — but the function's own ttl=900 (15min, see its
+            # decorator) is what actually bounds how long a bad cached
+            # result can survive now, independent of this string.
             cache_bust = datetime.now().strftime("%Y-%m-%d-%H")
             try:
                 fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
