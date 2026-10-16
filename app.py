@@ -3626,6 +3626,14 @@ def _fetch_fundamentals_finnhub(ticker: str) -> dict:
     Alpha Vantage) — each still tries a couple of plausible variants as a
     defensive fallback chain, kept even after verification since it costs
     nothing and protects against Finnhub renaming a field later."""
+    # Unconditional entry marker, before even the API-key check — see
+    # fetch_stock_fundamentals' own entry marker for why. If this line is
+    # missing from the logs while that one IS present, the caller isn't
+    # reaching this function at all (e.g. yfinance unexpectedly succeeding,
+    # or a code path bypassing the fallback) rather than anything failing
+    # inside it.
+    print(f"[Stock Fundamentals] _fetch_fundamentals_finnhub() called for "
+          f"{ticker} (key present: {bool(_FINNHUB_API_KEY)})")
     if not _FINNHUB_API_KEY:
         return {}
     try:
@@ -3782,6 +3790,17 @@ def fetch_stock_fundamentals(tickers: tuple, cache_hour: str = "") -> dict:
     Finnhub's free tier is 60 calls/min with no daily cap, comfortably
     covering every ticker in one cycle even if yfinance fails for all of
     them."""
+    # Unconditional entry marker — a full cycle (reported live) produced
+    # 20 yfinance "Invalid Crumb" 401s (matching all 10 tickers x 2 calls
+    # each) but NOT ONE "[Stock Fundamentals]" line from anywhere inside
+    # the Finnhub fallback, even after fixing every silent except-block
+    # found in it. This print has nothing it can fail on, so if it's
+    # STILL missing from the next log, the function body genuinely isn't
+    # running this cycle (st.cache_data serving a hit, or something
+    # upstream skipping the call) rather than something failing silently
+    # inside it — narrows the search instead of guessing further.
+    print(f"[Stock Fundamentals] fetch_stock_fundamentals() running for "
+          f"{len(tickers)} tickers, cache_hour={cache_hour!r}")
     _ensure_yfinance_crumb_sane()
     result = {}
 
