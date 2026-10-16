@@ -3726,8 +3726,20 @@ def _fetch_fundamentals_finnhub(ticker: str) -> dict:
             else:
                 print(f"[Stock Fundamentals] Finnhub quarterly income statement for {ticker} "
                       f"has no recognizable revenue field — sample keys: {sorted(reports[0].keys())}")
-    except Exception:
-        pass
+        else:
+            # This branch was previously unreachable in practice: `reports`
+            # being None/empty/too-short (e.g. the free tier not actually
+            # including this endpoint, a renamed response key, or Finnhub
+            # returning an error dict instead of {"financials": [...]})
+            # left rev_qoq silently None with ZERO diagnostic output —
+            # exactly the live symptom (QoQ missing for every ticker, no
+            # error anywhere in the logs). Logging the raw response here
+            # means the next occurrence actually shows the real cause
+            # instead of another silent no-op.
+            print(f"[Stock Fundamentals] Finnhub quarterly financials for {ticker} "
+                  f"returned no usable 'financials' list: {str(fin)[:300]}")
+    except Exception as e:
+        print(f"[Stock Fundamentals] Finnhub quarterly financials request failed for {ticker}: {e}")
 
     return {
         "pe":          _num("peBasicExclExtraTTM", "peExclExtraTTM", "peTTM", "peNormalizedAnnual"),
