@@ -3635,7 +3635,16 @@ def _fetch_fundamentals_finnhub(ticker: str) -> dict:
             timeout=10,
         )
         data = resp.json()
-    except Exception:
+    except Exception as e:
+        # Previously silent — found via a live incident where the Finnhub
+        # key WAS valid (confirmed via the UI's "Finnhub 🔑" indicator) but
+        # not a single "[Stock Fundamentals]" line appeared anywhere in the
+        # Streamlit Cloud logs across a whole fetch cycle. This bare
+        # `except: return {}` was the reason: whatever failed here (network
+        # timeout, connection error, non-JSON response body) left zero
+        # trace. Logging it means the actual cause is visible next time
+        # instead of another silent dead end.
+        print(f"[Stock Fundamentals] Finnhub /stock/metric request failed for {ticker}: {e}")
         return {}
     metric = data.get("metric") if isinstance(data, dict) else None
     if not metric:
@@ -3695,8 +3704,8 @@ def _fetch_fundamentals_finnhub(ticker: str) -> dict:
         ).json()
         if isinstance(q, dict) and q.get("c") and q.get("pc"):
             change_pct = (float(q["c"]) / float(q["pc"]) - 1) * 100
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"[Stock Fundamentals] Finnhub /quote request failed for {ticker}: {e}")
 
     # QoQ revenue growth: not a single ratio field anywhere in Finnhub's
     # free tier — same as yfinance's own approach (fetch_stock_fundamentals'
