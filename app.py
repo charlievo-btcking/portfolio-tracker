@@ -5874,7 +5874,24 @@ def main():
             cache_bust = datetime.now().strftime("%Y-%m-%d-%H")
             try:
                 fund_data = fetch_stock_fundamentals(all_fund_tickers, cache_hour=cache_bust)
-            except Exception:
+            except Exception as e:
+                # Previously silent — and the prime suspect for why
+                # fetch_stock_fundamentals()'s own unconditional entry-
+                # marker print() never showed up even on a confirmed fresh
+                # cold restart (ruling out a stale cache): if the
+                # exception happens in Streamlit's OWN wrapping/hashing of
+                # this call (e.g. an incompatibility surfaced by whatever
+                # streamlit version this particular `pip install` resolved
+                # to — requirements.txt pins no upper bound, so the
+                # installed version can drift between redeploys) rather
+                # than inside the function body, execution never reaches
+                # that print at all, and this bare `except` swallowed the
+                # one piece of evidence that would show it. Logging the
+                # real exception type/message here is the only way to
+                # tell "the function body failed" apart from "the function
+                # was never actually entered."
+                print(f"[Stock Fundamentals] fetch_stock_fundamentals() call itself raised "
+                      f"{type(e).__name__}: {e}")
                 # Every ticker failed and fetch_stock_fundamentals raised
                 # rather than let that get cached for the full hour (see
                 # its docstring) — placeholder entries here so the merge
