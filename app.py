@@ -2729,16 +2729,22 @@ def generate_holdings_table(display_df, df):
 def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
     """RENDER-ONLY. Single HTML <table> for the Trade Journal — same
     STRUCTURE as generate_holdings_table() (one <table>/<thead>/<tbody>,
-    one scroll container, dropped into components.html()) so header and
-    rows scroll together as one block on mobile instead of each row
-    scrolling independently. Colors/fonts/padding are the Trade Journal's
-    light theme, sized up (bigger padding/font than the old cramped
-    per-row version) to read clearly instead of feeling tiny.
+    one scroll container) so header and rows scroll together as one block
+    on mobile instead of each row scrolling independently. Colors/fonts/
+    padding are the Trade Journal's light theme, sized up (bigger padding/
+    font than the old cramped per-row version) to read clearly instead of
+    feeling tiny.
 
-    Each row ends with a 🗑 delete LINK (<a href="?del_trade=ID"
-    target="_top">) — a plain browser navigation, not a JS bridge, so a
-    click still works despite the table living inside components.html()'s
-    iframe. The actual delete is performed by main() reading
+    Rendered via st.markdown(unsafe_allow_html=True), NOT components.html()
+    — unlike Holdings (which needs components.html for its click-to-sort
+    JS to actually execute), this table has no JS of its own, and
+    components.html's iframe sandbox (confirmed live: "sandbox=... "
+    with neither allow-top-navigation nor allow-top-navigation-by-user-
+    activation set) silently blocks the delete link's target="_top"
+    navigation — the click does nothing, no error anywhere the user can
+    see. st.markdown renders straight into the main page instead, so a
+    plain <a href="?del_trade=ID"> navigates normally with no sandbox to
+    escape from. The actual delete is performed by main() reading
     st.query_params — this function only builds the link's href string.
 
     Pure function: takes data in, returns an HTML string. Never calls
@@ -2837,7 +2843,12 @@ def generate_trade_journal_table_light(journal_rows, prices, calc_pnl):
 
         _del_html = (
             f'<td style="{TD} text-align:center;">'
-            f'<a href="?del_trade={t["id"]}" target="_top" '
+            # No target="_top" — this table now renders via st.markdown
+            # directly into the main page (see the function's docstring),
+            # not inside a components.html() iframe, so there's no
+            # sandboxed frame to escape from; a plain same-page navigation
+            # works.
+            f'<a href="?del_trade={t["id"]}" '
             f'style="text-decoration:none;font-size:13px;line-height:1.4;" '
             f'title="Delete this trade" '
             f'onclick="return confirm(\'Delete this trade?\');">🗑</a>'
@@ -5659,16 +5670,19 @@ def main():
         # st.query_params check near the top of main() (see there for the
         # actual delete/save code) — nothing here writes anything.
         _tj_table_html = generate_trade_journal_table_light(journal_rows, prices, _trade_pnl)
-        # Row height shrunk back down along with the font/padding size
-        # match to Holdings (single-line rows, no two-line P&L stacking,
-        # so shorter than Holdings' own 57px/row).
-        _tj_table_height = 56 + (len(journal_rows) * 44)
-        components.html(_tj_table_html, height=_tj_table_height, scrolling=False)
-        st.markdown(
-            '<style>iframe{display:block;}</style>'
-            '<div style="margin-top:-2.5rem;"></div>',
-            unsafe_allow_html=True,
-        )
+        # st.markdown, not components.html — the delete link's click was
+        # silently doing nothing (reported live): components.html()
+        # renders in a sandboxed iframe missing allow-top-navigation /
+        # allow-top-navigation-by-user-activation, which browsers enforce
+        # by blocking a target="_top" navigation from inside it with no
+        # visible error. This table has no JS of its own (unlike Holdings,
+        # which needs components.html for its click-to-sort script to
+        # actually run), so there's no reason to pay that iframe cost here
+        # — st.markdown renders straight into the main page, where a plain
+        # same-page link navigates normally. Also drops the iframe height
+        # calculation/CSS workaround entirely, since markdown content
+        # sizes itself naturally instead of needing a fixed iframe height.
+        st.markdown(_tj_table_html, unsafe_allow_html=True)
 
         # ── Summary totals ──
         # Computed from `filtered` (Asset/Action filters only) so the "Show
