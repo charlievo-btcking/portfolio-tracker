@@ -5257,16 +5257,124 @@ def main():
             st.info(_msg)
 
     # ── Trade delete via query param (link inside the Trade Journal table) ──
-    # st.button can't live inside components.html()'s iframe, so the delete
-    # control there is a plain <a href="?del_trade=ID" target="_top"> — a
-    # real browser navigation (not a JS bridge), which breaks out of the
-    # iframe and reloads the top-level app with the id in the URL. Handled
-    # here, as early in the script as possible, before anything else renders.
+    # st.button can't live inside a custom HTML table, so the delete
+    # control there is a plain <a href="?del_trade=ID"> — a real browser
+    # navigation (not a JS bridge) reloading the top-level app with the id
+    # in the URL. Handled here, as early in the script as possible, before
+    # anything else renders.
     _del_trade_id = st.query_params.get("del_trade")
     if _del_trade_id:
         fresh = load_portfolio()
-        if any(x["id"] == _del_trade_id for x in fresh.get("trades", [])):
+        _deleted = next((x for x in fresh.get("trades", []) if x["id"] == _del_trade_id), None)
+        if _deleted is not None:
             fresh["trades"] = [x for x in fresh["trades"] if x["id"] != _del_trade_id]
+            _del_ticker  = str(_deleted.get("ticker", "")).upper()
+            _del_qty     = float(_deleted.get("qty") or 0)
+            _del_price   = float(_deleted.get("price_usd") or 0)
+            _del_action  = _deleted.get("action")
+            _del_funding = _deleted.get("funding") or "cash"
+
+            if _del_ticker == "CASH":
+                # A deposit/withdrawal record — reverse directly (CASH's
+                # acb_usd is always 1.0, no weighted-average to replay).
+                for _ch in fresh["holdings"]:
+                    if _ch["ticker"].upper() == "CASH":
+                        if _del_action == "BUY":      # was a deposit — take it back out
+                            _ch["qty"] = float(_ch["qty"]) - _del_qty
+                        elif _del_action == "SELL":   # was a withdrawal — give it back
+                            _ch["qty"] = float(_ch["qty"]) + _del_qty
+                        break
+            else:
+                # Deleting a trade used to only remove it from the Trade
+                # Journal, leaving the Holdings table's qty/acb_usd (and
+                # CASH) completely unaware anything changed — reported
+                # live as a real inconsistency.
+                #
+                # DELIBERATELY reverses just THIS trade's own contribution
+                # against the CURRENT qty/acb_usd, rather than replaying
+                # the ticker's full trade history from scratch. A full
+                # replay would be mathematically exact IF the trade log is
+                # a complete, accurate record of how the holding reached
+                # its current state — but that assumption can be wrong:
+                # this app's own holdings have needed MANUAL qty/acb_usd
+                # corrections straight in the Google Sheet (e.g. after a
+                # stock split the trade log's own units didn't account
+                # for), and a full replay would silently throw that manual
+                # fix away and regenerate the OLD, already-diagnosed-wrong
+                # number the moment any old trade for that ticker gets
+                # deleted. Reversing only this one trade's delta against
+                # whatever the CURRENT (possibly manually-corrected)
+                # state is bounds the damage to just this trade even in
+                # that situation, and is exactly correct for the most
+                # common case anyway (deleting the most recently-logged
+                # trade for a ticker with no manual intervention).
+                _holding = next((h for h in fresh["holdings"] if h["ticker"].upper() == _del_ticker), None)
+                if _holding is not None:
+                    _old_qty = float(_holding.get("qty") or 0)
+                    _old_acb = float(_holding.get("acb_usd") or 0)
+                    if _del_action == "BUY":
+                        _new_qty = _old_qty - _del_qty
+                        _old_cost = _old_qty * _old_acb
+                        _new_cost = _old_cost - (_del_qty * _del_price)
+                        _new_acb = (_new_cost / _new_qty) if _new_qty > 0 else 0.0
+                    elif _del_action == "SELL":
+                        # A sell never changes acb_usd in the first place
+                        # (the remaining shares' average cost is unaffected
+                        # by selling some) — undoing one doesn't either.
+                        _new_qty = _old_qty + _del_qty
+                        _new_acb = _old_acb
+                    else:
+                        _new_qty, _new_acb = _old_qty, _old_acb
+                    _holding["qty"] = max(0.0, _new_qty)
+                    _holding["acb_usd"] = _new_acb
+                elif _del_action == "BUY":
+                    # Position had been fully sold/removed from holdings,
+                    # but deleting one of its old BUYs now shows it should
+                    # still exist. Nothing to "reverse against" here (no
+                    # current state) — reconstruct a holding directly from
+                    # this one trade (best-guess type; the next load's
+                    # prune_zero_holdings/sort_holdings handle the rest
+                    # normally). An undone SELL with no current holding is
+                    # left alone — there's no reliable prior state to
+                    # restore it to.
+                    _inferred_type = (
+                        "stock" if _del_ticker in KNOWN_STOCKS
+                        else "etf" if _del_ticker in KNOWN_ETFS
+                        else "crypto"
+                    )
+                    fresh["holdings"].append({
+                        "name": _del_ticker, "ticker": _del_ticker, "type": _inferred_type,
+                        "qty": _del_qty, "acb_usd": _del_price,
+                        "target_pct": 0, "target_pct_2": 0, "target_pct_3": 0, "fixed_pct": 0,
+                    })
+
+                # Reverse the deleted trade's OWN direct CASH impact —
+                # just this one trade's effect, not a full cash-history
+                # replay (that would also need every OTHER ticker's own
+                # buy/sell funding, a much bigger reconstruction).
+                _cash_delta = 0.0
+                if _del_action == "BUY" and _del_funding == "cash":
+                    _cash_delta = _del_qty * _del_price       # give back what was spent
+                elif _del_action == "SELL":
+                    _cash_delta = -(_del_qty * _del_price)    # take back the credited proceeds
+                if _cash_delta:
+                    for _ch in fresh["holdings"]:
+                        if _ch["ticker"].upper() == "CASH":
+                            _ch["qty"] = float(_ch["qty"]) + _cash_delta
+                            break
+                # NOTE: deliberately NOT touching realized_pnl_total here,
+                # even for a deleted SELL with a stored realized_pnl —
+                # that total only ever accumulates at the moment a
+                # position is fully REMOVED from holdings (see the
+                # "Remove from portfolio" button), never per-SELL. If this
+                # ticker is still actively held, its realized_pnl was
+                # never folded in, so there's nothing to reverse; if it
+                # had already been removed (and got re-added above),
+                # there's no reliable way to tell whether THIS trade's pnl
+                # was part of what got folded in at that past removal —
+                # guessing wrong would risk a worse inconsistency than
+                # leaving realized_pnl_total alone.
+
             save_portfolio(fresh)
             st.session_state["portfolio_cache"] = fresh
         st.query_params.clear()
