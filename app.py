@@ -5852,31 +5852,6 @@ def main():
             unsafe_allow_html=True,
         )
 
-        # ── Insights ──
-        sell_trades_full = [t for t in trades if t["action"] == "SELL" and t["realized_pnl"] is not None]
-        if len(sell_trades_full) >= 3:
-            from collections import Counter, defaultdict
-
-            ticker_counts = Counter(t["ticker"] for t in trades)
-            top_ticker, top_count = ticker_counts.most_common(1)[0]
-            st.info(f"📊 Most active: {top_ticker} ({top_count} trades)")
-
-            emotion_pnl = defaultdict(list)
-            for t in sell_trades_full:
-                emotion_pnl[t["emotion"]].append(t["realized_pnl"])
-            emotion_avg = {e: sum(v)/len(v) for e, v in emotion_pnl.items()}
-            best_emotion = max(emotion_avg, key=emotion_avg.get)
-            st.success(f"💪 Best mindset: '{best_emotion}' trades avg +${emotion_avg[best_emotion]:,.0f} P&L")
-
-            strategy_pnl = defaultdict(list)
-            for t in sell_trades_full:
-                strategy_pnl[t["strategy"]].append(t["realized_pnl"])
-            strategy_avg = {s: sum(v)/len(v) for s, v in strategy_pnl.items()}
-            if len(strategy_avg) >= 2:
-                best_strat  = max(strategy_avg, key=strategy_avg.get)
-                worst_strat = min(strategy_avg, key=strategy_avg.get)
-                st.info(f"🏆 Best strategy: {best_strat} · ⚠️ Review: {worst_strat}")
-
     # ── Charts ──
     st.markdown('<div class="section-title">📊 Allocation Analysis</div>',
                 unsafe_allow_html=True)
