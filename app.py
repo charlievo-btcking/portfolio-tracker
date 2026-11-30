@@ -3619,7 +3619,7 @@ INDUSTRY_PE_FALLBACK = {
     "AVGO": 35, "PLTR": 35, "SPCX": 40,
     "default": 25,
 }
-MAG8_TICKERS = ["AAPL", "META", "AMZN", "GOOGL", "TSLA", "AVGO", "MSFT", "PLTR", "SPCX"]
+MAG8_TICKERS = ["AAPL", "META", "AMZN", "GOOGL", "TSLA", "AVGO", "MSFT", "NVDA", "PLTR", "SPCX"]
 
 @st.cache_data(ttl=900)  # 15min — matches fetch_stock_fundamentals' own ttl;
 # was 1h, shortened after a live incident: a redeploy via git push (which
